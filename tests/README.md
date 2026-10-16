@@ -30,3 +30,19 @@ announce delays. It verifies three-board startup, automatic fourth-board join,
 middle-board removal and reinsertion, stable IDs and polling gaps under 300 ms
 for healthy peers in this modeled traffic. It does not simulate all arbitration
 collisions, electrical faults or real LEDs; physical timing remains unverified.
+
+## Dual Power Protection
+
+```sh
+gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -IApplication/Power -IBsp -IBsp/Power tests/test_power_dual.c \
+    Bsp/Power/bsp_ina180.c -o /tmp/l431_test_power_dual
+/tmp/l431_test_power_dual
+```
+
+Checks independent trips, 199/200-sample boundary, timer reset, latch recovery,
+watchdog boot, common ADC failure, duplicate/missing callbacks, paired reports,
+debug command consumption/rejection and manual OFF during a retry countdown.
+Uses production current conversion but
+stubbed ADC/GPIO; physical channel mapping and calibrated current must be tested
+on hardware.

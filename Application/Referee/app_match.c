@@ -22,6 +22,12 @@
 #define MATCH_CMD_POWER_OFF1 0x5CU
 #define MATCH_CMD_POWER_ON0 0xC6U
 #define MATCH_CMD_POWER_ON1 0x6CU
+#define MATCH_CMD_REVIVE0 0xC7U
+#define MATCH_CMD_REVIVE1 0x7CU
+#define MATCH_CMD_NETWORK0 0xC8U
+#define MATCH_CMD_NETWORK1 0x8CU
+#define MATCH_EVENT_REQUEST0 0xB8U
+#define MATCH_EVENT_REQUEST1 0x8BU
 #define MATCH_ACK_START0 0xD1U
 #define MATCH_ACK_START1 0x1DU
 #define MATCH_ACK_END0 0xD2U
@@ -84,6 +90,9 @@ static uint16_t match_hp;
 static uint16_t match_hp_limit;
 static uint8_t match_alive;
 static uint8_t match_started;
+static uint8_t match_official;
+static uint8_t match_revive_requested;
+static uint8_t match_revive_request_sequence;
 static uint8_t match_yellow_cards;
 static uint8_t match_forfeited;
 static uint8_t match_shoot_enabled;
@@ -95,6 +104,8 @@ static uint8_t match_event_sequence;
 static MatchEvent_t match_event_queue[MATCH_EVENT_QUEUE_DEPTH];
 static uint8_t match_event_head;
 static uint8_t match_event_tail;
+/* Number of local UART events rejected because the bounded queue was full. */
+static uint32_t match_event_drop_count;
 static uint32_t match_last_shot_count;
 static uint32_t match_last_shot_tick;
 static uint8_t match_combat_active;
@@ -143,9 +154,26 @@ static void Match_QueueEvent(uint8_t first, uint8_t second)
 {
   uint8_t next = (uint8_t)((match_event_head + 1U) % MATCH_EVENT_QUEUE_DEPTH);
   uint8_t after_next = (uint8_t)((next + 1U) % MATCH_EVENT_QUEUE_DEPTH);
-  uint8_t reliable = (first == MATCH_EVENT_DEAD0 || first == MATCH_EVENT_REVIVE0) ? 1U : 0U;
+  uint8_t reliable = (first == MATCH_EVENT_DEAD0 || first == MATCH_EVENT_REVIVE0 || first == MATCH_EVENT_REQUEST0) ? 1U : 0U;
+  /* A reliable death/revive event may evict the oldest ordinary event when
+   * the queue is full. This keeps the existing bounded queue while ensuring
+   * a burst of B1/B2/B5/B6/B7 notifications cannot block the safety event. */
+  if (reliable != 0U && next == match_event_tail &&
+      match_event_queue[match_event_tail].reliable == 0U)
+  {
+    match_event_tail = (uint8_t)((match_event_tail + 1U) % MATCH_EVENT_QUEUE_DEPTH);
+    if (match_event_drop_count != UINT32_MAX) match_event_drop_count++;
+    next = (uint8_t)((match_event_head + 1U) % MATCH_EVENT_QUEUE_DEPTH);
+  }
   /* Preserve one queue slot for a death/revive event. */
-  if (next == match_event_tail || (reliable == 0U && after_next == match_event_tail)) return;
+  if (next == match_event_tail || (reliable == 0U && after_next == match_event_tail))
+  {
+    /* Keep the existing priority reservation for death/revive, but make a
+     * rejected event observable during diagnostics instead of silently losing
+     * it. The protocol remains unchanged because this is local telemetry. */
+    if (match_event_drop_count != UINT32_MAX) match_event_drop_count++;
+    return;
+  }
   match_event_queue[match_event_head] = (MatchEvent_t){
     .first = first, .second = second, .sequence = match_event_sequence++, .reliable = reliable,
   };
@@ -159,11 +187,13 @@ static void Match_SetAlive(uint8_t alive, uint32_t now)
     Match_StopCombat();
     if (match_alive != 0U) Match_QueueEvent(MATCH_EVENT_DEAD0, MATCH_EVENT_DEAD1);
     match_alive = 0U; match_hp = 0U; match_revive_due_ms = now + MATCH_REVIVE_DELAY_MS;
+    match_revive_requested = 0U;
   }
   else
   {
     if (match_alive == 0U) Match_QueueEvent(MATCH_EVENT_REVIVE0, MATCH_EVENT_REVIVE1);
     match_alive = 1U; match_revive_due_ms = 0U;
+    match_revive_requested = 0U;
   }
   Match_UpdateShootPermission();
 }
@@ -171,7 +201,7 @@ static void Match_SetAlive(uint8_t alive, uint32_t now)
 static void Match_SendAck(uint8_t command, uint32_t transaction_id, uint8_t result)
 {
   uint8_t frame[8];
-  frame[0] = (uint8_t)(command + 0x10U); frame[1] = (uint8_t)(command == MATCH_CMD_START0 ? MATCH_ACK_START1 : (command == MATCH_CMD_END0 ? MATCH_ACK_END1 : (command == MATCH_CMD_HP0 ? MATCH_ACK_HP1 : (command == MATCH_CMD_YELLOW0 ? MATCH_ACK_YELLOW1 : (command == MATCH_CMD_POWER_OFF0 ? MATCH_ACK_POWER_OFF1 : MATCH_ACK_POWER_ON1)))));
+  frame[0] = (uint8_t)(command + 0x10U); frame[1] = (uint8_t)((frame[0] << 4U) | (frame[0] >> 4U));
   frame[2] = (uint8_t)transaction_id; frame[3] = (uint8_t)(transaction_id >> 8U); frame[4] = (uint8_t)(transaction_id >> 16U); frame[5] = (uint8_t)(transaction_id >> 24U); frame[6] = result; frame[7] = Match_Crc8(frame, 7U);
   (void)BSP_Uart2_Send(frame, sizeof(frame));
 }
@@ -191,6 +221,8 @@ static void Match_HandleCommand(const uint8_t *frame, uint8_t length, uint32_t n
   if (command == MATCH_CMD_START0)
   {
     match_started = 1U;
+    match_official = 1U;
+    match_revive_requested = 0U;
     match_yellow_cards = 0U;
     match_forfeited = 0U;
     match_revive_due_ms = 0U;
@@ -202,11 +234,11 @@ static void Match_HandleCommand(const uint8_t *frame, uint8_t length, uint32_t n
     APP_RefereeCan_RequestGunHeat(0U);
     Match_UpdateShootPermission();
   }
-  else if (command == MATCH_CMD_END0) { Match_StopCombat(); match_started = 0U; Match_UpdateShootPermission(); }
+  else if (command == MATCH_CMD_END0) { Match_StopCombat(); match_started = 0U; match_revive_requested = 0U; Match_UpdateShootPermission(); }
   else if (command == MATCH_CMD_HP0)
   {
     uint16_t hp = Match_ReadLe16(&frame[6]);
-    if (length != 9U || hp > match_hp_limit) result = MATCH_RESULT_DENIED;
+    if (length != 9U || hp > match_hp_limit || (match_official != 0U && match_alive == 0U && hp != 0U)) result = MATCH_RESULT_DENIED;
     else if (hp == 0U) Match_SetAlive(0U, now);
     else { match_hp = hp; if (match_alive == 0U) Match_SetAlive(1U, now); }
   }
@@ -249,6 +281,19 @@ static void Match_HandleCommand(const uint8_t *frame, uint8_t length, uint32_t n
     if (length != 7U || APP_Power_RequestChassisOn() == 0U)
       result = MATCH_RESULT_FAILED;
   }
+  else if (command == MATCH_CMD_REVIVE0)
+  {
+    if (length != 9U || match_started == 0U || match_official == 0U ||
+        match_forfeited != 0U || match_alive != 0U || match_revive_requested == 0U ||
+        Match_ReadLe16(&frame[6]) != match_revive_request_sequence) result = MATCH_RESULT_DENIED;
+    else { match_hp = match_hp_limit; Match_SetAlive(1U, now); }
+  }
+  else if (command == MATCH_CMD_NETWORK0)
+  {
+    uint16_t profile = Match_ReadLe16(&frame[6]);
+    if (length != 9U || profile > 2U) result = MATCH_RESULT_DENIED;
+    else APP_RefereeCan_RequestGunNetworkProfile((uint8_t)profile);
+  }
   else result = MATCH_RESULT_FAILED;
   match_transactions[match_transaction_next].command = command;
   match_transactions[match_transaction_next].transaction_id = transaction_id;
@@ -265,7 +310,8 @@ static void Match_HandleEventAck(const uint8_t *frame)
   event = &match_event_queue[match_event_tail];
   if (event->reliable == 0U || event->sequence != frame[2]) return;
   if ((frame[0] == MATCH_EVENT_ACK_DEAD0 && event->first != MATCH_EVENT_DEAD0) ||
-      (frame[0] == MATCH_EVENT_ACK_REVIVE0 && event->first != MATCH_EVENT_REVIVE0)) return;
+      (frame[0] == MATCH_EVENT_ACK_REVIVE0 && event->first != MATCH_EVENT_REVIVE0) ||
+      (frame[0] == 0xE8U && event->first != MATCH_EVENT_REQUEST0)) return;
   match_event_tail = (uint8_t)((match_event_tail + 1U) % MATCH_EVENT_QUEUE_DEPTH);
 }
 
@@ -280,11 +326,14 @@ static void Match_ParseRx(uint32_t now)
     {
       if ((match_rx[0] == MATCH_CMD_START0 && match_rx[1] == MATCH_CMD_START1) || (match_rx[0] == MATCH_CMD_END0 && match_rx[1] == MATCH_CMD_END1)) expected = 7U;
       else if (match_rx[0] == MATCH_CMD_HP0 && match_rx[1] == MATCH_CMD_HP1) expected = 9U;
+      else if ((match_rx[0] == MATCH_CMD_REVIVE0 && match_rx[1] == MATCH_CMD_REVIVE1) ||
+               (match_rx[0] == MATCH_CMD_NETWORK0 && match_rx[1] == MATCH_CMD_NETWORK1)) expected = 9U;
       else if (match_rx[0] == MATCH_CMD_YELLOW0 && match_rx[1] == MATCH_CMD_YELLOW1) expected = 7U;
       else if ((match_rx[0] == MATCH_CMD_POWER_OFF0 && match_rx[1] == MATCH_CMD_POWER_OFF1) ||
                (match_rx[0] == MATCH_CMD_POWER_ON0 && match_rx[1] == MATCH_CMD_POWER_ON1)) expected = 7U;
       else if ((match_rx[0] == MATCH_EVENT_ACK_DEAD0 && match_rx[1] == MATCH_EVENT_ACK_DEAD1) ||
-               (match_rx[0] == MATCH_EVENT_ACK_REVIVE0 && match_rx[1] == MATCH_EVENT_ACK_REVIVE1)) expected = 4U;
+               (match_rx[0] == MATCH_EVENT_ACK_REVIVE0 && match_rx[1] == MATCH_EVENT_ACK_REVIVE1) ||
+               (match_rx[0] == 0xE8U && match_rx[1] == 0x8EU)) expected = 4U;
       else { memmove(match_rx, &match_rx[1], --match_rx_length); continue; }
       if (match_rx_length < expected) break;
       if (Match_Crc8(match_rx, (uint8_t)(expected - 1U)) == match_rx[expected - 1U])
@@ -376,7 +425,7 @@ static void Match_SendStatus(uint32_t now)
   frame[0] = MATCH_STATUS_MAGIC0; frame[1] = MATCH_STATUS_MAGIC1; frame[2] = match_status_sequence++;
   frame[3] = (uint8_t)((match_alive != 0U ? 0x01U : 0U) |
                        (match_shoot_enabled != 0U ? 0x02U : 0U) |
-                       (power_monitor.switch_chassis == POWER_SWITCH_ON ? 0x04U : 0U));
+                       (power_monitor.channel[POWER_CHANNEL_CHASSIS].switch_state == POWER_SWITCH_ON ? 0x04U : 0U));
   frame[4] = (uint8_t)match_hp; frame[5] = (uint8_t)(match_hp >> 8U); frame[6] = (uint8_t)heat; frame[7] = (uint8_t)(heat >> 8U);
   frame[8] = (uint8_t)snapshot.chassis_power_avg_w; frame[9] = (uint8_t)(snapshot.chassis_power_avg_w > 65535U ? 0xFFU : snapshot.chassis_power_avg_w >> 8U);
   if (snapshot.chassis_power_avg_w > 65535U) frame[8] = 0xFFU;
@@ -412,6 +461,8 @@ void APP_Match_Init(void)
   match_hp = match_hp_limit;
   match_alive = 1U;
   match_started = 1U;
+  match_official = 0U;
+  match_revive_requested = 0U;
   match_yellow_cards = 0U;
   match_forfeited = 0U;
   match_shoot_enabled = 0U;
@@ -422,6 +473,7 @@ void APP_Match_Init(void)
   match_event_sequence = 0U;
   match_event_head = 0U;
   match_event_tail = 0U;
+  match_event_drop_count = 0U;
   match_rx_length = 0U;
   memset(match_transactions, 0, sizeof(match_transactions)); match_transaction_next = 0U;
   match_last_shot_count = referee_can_monitor.shot_count;
@@ -449,6 +501,16 @@ void APP_Match_Task(void)
 {
   uint32_t now = HAL_GetTick();
   BSP_Uart2_Task(); Match_ParseRx(now); Match_PollCanEvents(now);
-  if (match_started != 0U && match_forfeited == 0U && match_alive == 0U && match_revive_due_ms != 0U && Match_TimeReached(now, match_revive_due_ms) != 0U) { match_hp = match_hp_limit; Match_SetAlive(1U, now); }
+  if (match_started != 0U && match_forfeited == 0U && match_alive == 0U && match_revive_due_ms != 0U && Match_TimeReached(now, match_revive_due_ms) != 0U)
+  {
+    if (match_official == 0U) { match_hp = match_hp_limit; Match_SetAlive(1U, now); }
+    else if (match_revive_requested == 0U)
+    {
+      uint8_t previous_head = match_event_head;
+      match_revive_request_sequence = match_event_sequence;
+      Match_QueueEvent(MATCH_EVENT_REQUEST0, MATCH_EVENT_REQUEST1);
+      if (previous_head != match_event_head) match_revive_requested = 1U;
+    }
+  }
   Match_SendPending(now); Match_SendStatus(now); BSP_Uart2_Task();
 }

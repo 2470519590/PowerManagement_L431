@@ -35,6 +35,10 @@
 #define APP_REFEREE_CAN_NODE_OFFLINE_MS 1000u
 #define APP_REFEREE_CAN_GUN_CONTROL_RETRY_MS 100u
 #define APP_REFEREE_CAN_GUN_CONTROL_BACKOFF_MS 1000u
+#define APP_ARMOR_STARTUP_HIT_THRESHOLD 700000UL
+#define APP_ARMOR_STARTUP_THRESHOLD_RETRY_MS 100U
+#define APP_ARMOR_STARTUP_THRESHOLD_TX_RETRY_MS 20U
+#define APP_ARMOR_STARTUP_THRESHOLD_MAX_ATTEMPTS 5U
 
 APP_RefereeCanMonitor_t referee_can_monitor;
 static volatile uint32_t referee_elapsed_ms;
@@ -44,6 +48,13 @@ static uint8_t referee_armor_query_node;
 static APP_ArmorIdQuery_t referee_armor_id_query;
 static APP_ArmorThresholdRequest_t referee_armor_threshold_request;
 static uint8_t referee_armor_threshold_sequence;
+static uint8_t referee_startup_threshold_active;
+static uint8_t referee_startup_threshold_done[APP_ARMOR_ENUM_NODE_COUNT];
+static uint8_t referee_startup_threshold_pending;
+static uint8_t referee_startup_threshold_node;
+static uint8_t referee_startup_threshold_sequence;
+static uint8_t referee_startup_threshold_attempts;
+static uint32_t referee_startup_threshold_next_ms;
 typedef struct
 {
   uint8_t pending;
@@ -52,12 +63,107 @@ typedef struct
   uint32_t next_attempt_ms;
 } APP_GunHeatSync_t;
 static APP_GunHeatSync_t referee_gun_heat_sync;
+static uint8_t referee_gun_network_profile;
+static uint8_t referee_gun_led_pending = 1U;
+static uint32_t referee_gun_led_due;
+
+void APP_RefereeCan_RequestGunNetworkProfile(uint8_t profile)
+{
+  if (profile > 2U) return;
+  if (referee_gun_network_profile == profile && referee_gun_led_pending == 0U) return;
+  referee_gun_network_profile = profile;
+  referee_gun_led_pending = 1U;
+  referee_gun_led_due = referee_elapsed_ms;
+}
+
+static void APP_RefereeCan_ProcessGunLed(uint32_t now)
+{
+  uint8_t data[8] = {0};
+  if (referee_gun_heat_sync.pending != 0U || referee_gun_led_pending == 0U ||
+      (int32_t)(now - referee_gun_led_due) < 0) return;
+  data[0] = referee_gun_network_profile == 0U ? 0x00U :
+            (referee_gun_network_profile == 1U ? 0x1FU : 0x10U);
+  (void)BSP_Can_Send(0x233U, data, sizeof(data));
+  referee_gun_led_due = now + 100U;
+}
 static volatile uint8_t referee_maintenance_silent;
 
 static void APP_RefereeCan_Tick1ms(void) { referee_elapsed_ms++; }
 static uint16_t APP_RefereeCan_ReadLe16(const uint8_t *d) { return (uint16_t)((uint16_t)d[0] | ((uint16_t)d[1] << 8U)); }
 static uint32_t APP_RefereeCan_ReadLe32(const uint8_t *d) { return (uint32_t)d[0] | ((uint32_t)d[1] << 8U) | ((uint32_t)d[2] << 16U) | ((uint32_t)d[3] << 24U); }
 static uint32_t APP_RefereeCan_ReadLe24(const uint8_t *d) { return (uint32_t)d[0] | ((uint32_t)d[1] << 8U) | ((uint32_t)d[2] << 16U); }
+
+static uint8_t APP_RefereeCan_ProcessStartupArmorThreshold(uint32_t now)
+{
+  uint8_t node;
+  uint8_t data[8] = {0U};
+  uint16_t id;
+
+  if (referee_startup_threshold_active == 0U ||
+      APP_ArmorEnum_IsReady() == 0U || APP_ArmorEnum_ActiveNodeCount() == 0U)
+  {
+    return 0U;
+  }
+
+  if (referee_startup_threshold_pending != 0U)
+  {
+    if ((int32_t)(now - referee_startup_threshold_next_ms) < 0)
+    {
+      return 0U;
+    }
+    if (referee_startup_threshold_attempts >= APP_ARMOR_STARTUP_THRESHOLD_MAX_ATTEMPTS)
+    {
+      referee_startup_threshold_pending = 0U;
+      referee_startup_threshold_done[referee_startup_threshold_node - 1U] = 1U;
+    }
+  }
+
+  if (referee_startup_threshold_pending == 0U)
+  {
+    for (node = 1U; node <= APP_ARMOR_ENUM_NODE_COUNT; node++)
+    {
+      if (APP_ArmorEnum_IsNodeAssigned(node) != 0U &&
+          referee_startup_threshold_done[node - 1U] == 0U)
+      {
+        referee_startup_threshold_node = node;
+        referee_startup_threshold_attempts = 0U;
+        referee_startup_threshold_sequence++;
+        if (referee_startup_threshold_sequence == 0U)
+        {
+          referee_startup_threshold_sequence = 1U;
+        }
+        referee_startup_threshold_pending = 1U;
+        break;
+      }
+    }
+  }
+
+  if (referee_startup_threshold_pending == 0U)
+  {
+    referee_startup_threshold_active = 0U;
+    return 0U;
+  }
+
+  data[0] = APP_ARMOR_PARAM_P04_THR_HIT;
+  data[1] = (uint8_t)APP_ARMOR_STARTUP_HIT_THRESHOLD;
+  data[2] = (uint8_t)(APP_ARMOR_STARTUP_HIT_THRESHOLD >> 8U);
+  data[3] = (uint8_t)(APP_ARMOR_STARTUP_HIT_THRESHOLD >> 16U);
+  data[4] = (uint8_t)(APP_ARMOR_STARTUP_HIT_THRESHOLD >> 24U);
+  data[6] = referee_startup_threshold_sequence;
+  id = APP_ArmorEnum_BusinessId(referee_startup_threshold_node,
+                                APP_ARMOR_OFFSET_PARAM_SET);
+  if (id != 0U && BSP_Can_Send(id, data, sizeof(data)) != 0U)
+  {
+    referee_startup_threshold_attempts++;
+    referee_startup_threshold_next_ms = now + APP_ARMOR_STARTUP_THRESHOLD_RETRY_MS;
+  }
+  else
+  {
+    referee_startup_threshold_attempts++;
+    referee_startup_threshold_next_ms = now + APP_ARMOR_STARTUP_THRESHOLD_TX_RETRY_MS;
+  }
+  return 1U;
+}
 
 static void APP_RefereeCan_SendHitAck(uint8_t node_id, uint8_t sequence)
 {
@@ -75,6 +181,7 @@ static void APP_RefereeCan_SyncArmorNodes(void)
   /* Publish each acknowledged slot immediately, preserving history by UID. */
   for (i = 0u; i < APP_ARMOR_ENUM_NODE_COUNT; i++)
   {
+    if (armor_enum_diag.nodes[i].node_id == 0U) continue;
     for (j = 0u; j < APP_ARMOR_ENUM_NODE_COUNT; j++)
     {
       if (referee_can_monitor.armor_nodes[j].node_id != 0U &&
@@ -92,7 +199,6 @@ static void APP_RefereeCan_SyncArmorNodes(void)
 }
 
 static void APP_RefereeCan_UpdateOnlineState(uint32_t now)
-    if (armor_enum_diag.nodes[i].node_id == 0U) continue;
 {
   uint8_t i;
   if (referee_can_monitor.gun_online != 0U &&
@@ -107,6 +213,7 @@ static void APP_RefereeCan_UpdateOnlineState(uint32_t now)
         (uint32_t)(now - m->last_rx_tick) > APP_REFEREE_CAN_NODE_OFFLINE_MS)
     {
       m->online = 0U;
+      APP_ArmorEnum_MarkOffline((uint8_t)(i + 1U));
     }
   }
 }
@@ -124,7 +231,6 @@ static void APP_RefereeCan_ProcessGunHeatSync(uint32_t now)
   data[1] = referee_gun_heat_sync.heat;
   (void)BSP_Can_Send(APP_REFEREE_CAN_GUN_HEAT_COMMAND_ID, data, sizeof(data));
   if (referee_gun_heat_sync.attempts < 255U) referee_gun_heat_sync.attempts++;
-      APP_ArmorEnum_MarkOffline((uint8_t)(i + 1U));
   retry_ms = (referee_gun_heat_sync.attempts < 3U) ?
              APP_REFEREE_CAN_GUN_CONTROL_RETRY_MS : APP_REFEREE_CAN_GUN_CONTROL_BACKOFF_MS;
   referee_gun_heat_sync.next_attempt_ms = now + retry_ms;
@@ -142,9 +248,6 @@ static void APP_RefereeCan_HandleMaintenance(const BSP_CanFrame_t *frame)
   reply[2] = enter;
   reply[3] = 0U;
   /* Enter takes effect before the ACK, so no periodic CAN frame can be
-  if (frame->standard_id >= APP_ARMOR_BUSINESS_BASE_ID &&
-      frame->standard_id < APP_ARMOR_BUSINESS_BASE_ID + APP_ARMOR_ENUM_NODE_COUNT * APP_ARMOR_BUSINESS_STRIDE &&
-      !APP_ArmorEnum_IsNodeAssigned((uint8_t)((frame->standard_id - APP_ARMOR_BUSINESS_BASE_ID) / APP_ARMOR_BUSINESS_STRIDE + 1U))) return 0U;
      queued after the host receives confirmation. Exit is acknowledged while
      still silent, then normal scheduling resumes on the next task pass. */
   if (enter != 0U) referee_maintenance_silent = 1U;
@@ -159,6 +262,9 @@ static uint8_t APP_RefereeCan_HandleArmorFrame(const BSP_CanFrame_t *frame, uint
   /* Accept business frames only from the committed current mapping. */
   if (APP_ArmorEnum_ActiveNodeCount() == 0U) return 0U;
   node = APP_ArmorEnum_NodeFromBusinessId(frame->standard_id, APP_ARMOR_OFFSET_RESET_CAUSE);
+  if (frame->standard_id >= APP_ARMOR_BUSINESS_BASE_ID &&
+      frame->standard_id < APP_ARMOR_BUSINESS_BASE_ID + APP_ARMOR_ENUM_NODE_COUNT * APP_ARMOR_BUSINESS_STRIDE &&
+      !APP_ArmorEnum_IsNodeAssigned((uint8_t)((frame->standard_id - APP_ARMOR_BUSINESS_BASE_ID) / APP_ARMOR_BUSINESS_STRIDE + 1U))) return 0U;
   if (node >= 1 && frame->dlc == 1U) { m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->reset_cause = frame->data[0]; m->hit_sequence_valid = 0U; m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
   node = APP_ArmorEnum_NodeFromBusinessId(frame->standard_id, APP_ARMOR_OFFSET_FAULT_STATUS);
   if (node >= 1 && frame->dlc == 2U) { m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->fault_flags = APP_RefereeCan_ReadLe16(frame->data); m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
@@ -200,6 +306,16 @@ static uint8_t APP_RefereeCan_HandleArmorFrame(const BSP_CanFrame_t *frame, uint
       referee_armor_threshold_request.applied_value = APP_RefereeCan_ReadLe32(&frame->data[2]);
       referee_armor_threshold_request.status = (frame->data[1] == 0U) ?
           APP_ARMOR_THRESHOLD_OK : APP_ARMOR_THRESHOLD_REJECTED;
+    }
+    if (referee_startup_threshold_pending != 0U &&
+        referee_startup_threshold_node == (uint8_t)node &&
+        frame->data[0] == APP_ARMOR_PARAM_P04_THR_HIT &&
+        frame->data[6] == referee_startup_threshold_sequence &&
+        frame->data[1] == 0U &&
+        APP_RefereeCan_ReadLe32(&frame->data[2]) == APP_ARMOR_STARTUP_HIT_THRESHOLD)
+    {
+      referee_startup_threshold_done[node - 1U] = 1U;
+      referee_startup_threshold_pending = 0U;
     }
     return 1U;
   }
@@ -264,16 +380,25 @@ static void APP_RefereeCan_HandleFrame(const BSP_CanFrame_t *frame, uint32_t rx_
     case APP_REFEREE_CAN_BOOT_ID: if (frame->dlc == 0U) { referee_can_monitor.boot_received = 1U; valid = 1U; } break;
     case APP_REFEREE_CAN_CALIBRATION_ACK_ID: if (frame->dlc == 8U) { referee_can_monitor.calibration_front_before = APP_RefereeCan_ReadLe16(&frame->data[0]); referee_can_monitor.calibration_front_after = APP_RefereeCan_ReadLe16(&frame->data[2]); referee_can_monitor.calibration_rear_before = APP_RefereeCan_ReadLe16(&frame->data[4]); referee_can_monitor.calibration_rear_after = APP_RefereeCan_ReadLe16(&frame->data[6]); referee_can_monitor.calibration_ack_received = 1U; valid = 1U; } break;
     case APP_REFEREE_CAN_SHOT_EVENT_ID:
-    case APP_REFEREE_CAN_STATUS_ID: if (frame->dlc == 8U) { uint32_t reported_shot_count = APP_RefereeCan_ReadLe32(&frame->data[0]); if (frame->standard_id == APP_REFEREE_CAN_SHOT_EVENT_ID && reported_shot_count > referee_can_monitor.shot_count) referee_can_monitor.shot_event_count++; referee_can_monitor.shot_count = reported_shot_count; referee_can_monitor.last_speed_centimeter_per_second = APP_RefereeCan_ReadLe16(&frame->data[4]); referee_can_monitor.barrel_mask = frame->data[6] & 0x1FU; referee_can_monitor.heat_level = frame->data[7]; valid = 1U; } break;
+    case APP_REFEREE_CAN_STATUS_ID: if (frame->dlc == 8U) { uint32_t reported_shot_count = APP_RefereeCan_ReadLe32(&frame->data[0]); if (frame->standard_id == APP_REFEREE_CAN_SHOT_EVENT_ID && reported_shot_count > referee_can_monitor.shot_count) referee_can_monitor.shot_event_count++; referee_can_monitor.shot_count = reported_shot_count; referee_can_monitor.last_speed_deci_mps = APP_RefereeCan_ReadLe16(&frame->data[4]); referee_can_monitor.barrel_mask = frame->data[6] & 0x1FU; referee_can_monitor.heat_level = frame->data[7]; valid = 1U; } break;
     case APP_REFEREE_CAN_CONTROL_ACK_ID: if (frame->dlc == 8U) { referee_can_monitor.control_ack_command = frame->data[0]; referee_can_monitor.control_ack_parameter = frame->data[1]; referee_can_monitor.control_ack_received = 1U; if (referee_gun_heat_sync.pending != 0U && frame->data[0] == APP_REFEREE_CAN_GUN_HEAT_COMMAND && frame->data[1] == referee_gun_heat_sync.heat) { referee_gun_heat_sync.pending = 0U; referee_can_monitor.heat_level = referee_gun_heat_sync.heat; } valid = 1U; } break;
     default: break;
   }
   if (valid == 0U) referee_can_monitor.invalid_frame_count++; else { referee_can_monitor.received_frame_count++; referee_can_monitor.last_rx_tick = rx_tick; referee_can_monitor.gun_online = 1U; }
+  if (frame->standard_id == APP_REFEREE_CAN_BOOT_ID && frame->dlc == 0U)
+    referee_gun_led_pending = 1U;
+  if (frame->standard_id == APP_REFEREE_CAN_CONTROL_ACK_ID && frame->dlc == 8U)
+  {
+    uint8_t expected[8] = {0};
+    expected[0] = referee_gun_network_profile == 0U ? 0x00U :
+                  (referee_gun_network_profile == 1U ? 0x1FU : 0x10U);
+    if (memcmp(expected, frame->data, sizeof(expected)) == 0) referee_gun_led_pending = 0U;
+  }
 }
 
 void APP_RefereeCan_Init(void)
 {
-  referee_can_monitor = (APP_RefereeCanMonitor_t){0}; referee_armor_id_query = (APP_ArmorIdQuery_t){0}; referee_armor_threshold_request = (APP_ArmorThresholdRequest_t){0}; referee_armor_threshold_sequence = 0U; referee_gun_heat_sync = (APP_GunHeatSync_t){0}; referee_maintenance_silent = 0U; referee_elapsed_ms = 0U; referee_next_gun_query_ms = APP_REFEREE_CAN_GUN_QUERY_FIRST_MS; referee_last_armor_query_ms = 0U; referee_armor_query_node = 1U;
+  referee_can_monitor = (APP_RefereeCanMonitor_t){0}; referee_armor_id_query = (APP_ArmorIdQuery_t){0}; referee_armor_threshold_request = (APP_ArmorThresholdRequest_t){0}; referee_armor_threshold_sequence = 0U; referee_startup_threshold_active = 1U; memset(referee_startup_threshold_done, 0, sizeof(referee_startup_threshold_done)); referee_startup_threshold_pending = 0U; referee_startup_threshold_node = 0U; referee_startup_threshold_sequence = 0U; referee_startup_threshold_attempts = 0U; referee_startup_threshold_next_ms = 0U; referee_gun_heat_sync = (APP_GunHeatSync_t){0}; referee_maintenance_silent = 0U; referee_elapsed_ms = 0U; referee_next_gun_query_ms = APP_REFEREE_CAN_GUN_QUERY_FIRST_MS; referee_last_armor_query_ms = 0U; referee_armor_query_node = 1U;
   (void)BSP_Can_Init(); (void)BSP_Time_Register1msCallback(APP_RefereeCan_Tick1ms); APP_ArmorEnum_Init(0U);
 }
 
@@ -296,6 +421,10 @@ void APP_RefereeCan_Task(void)
   {
     referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_TIMEOUT;
   }
+  if (APP_RefereeCan_ProcessStartupArmorThreshold(now) != 0U)
+  {
+    return;
+  }
   if ((int32_t)(now - referee_next_gun_query_ms) >= 0)
   {
     referee_next_gun_query_ms += APP_REFEREE_CAN_GUN_QUERY_PERIOD_MS;
@@ -314,6 +443,7 @@ void APP_RefereeCan_Task(void)
     referee_armor_query_node++; if (referee_armor_query_node > APP_ARMOR_ENUM_NODE_COUNT) referee_armor_query_node = 1U;
   }
   APP_RefereeCan_ProcessGunHeatSync(now);
+  APP_RefereeCan_ProcessGunLed(now);
 }
 
 uint8_t APP_RefereeCan_IsMaintenanceSilent(void)
@@ -323,6 +453,7 @@ uint8_t APP_RefereeCan_IsMaintenanceSilent(void)
 
 void APP_RefereeCan_RequestGunHeat(uint8_t heat)
 {
+  referee_gun_led_pending = 1U;
   referee_gun_heat_sync.pending = 1U;
   referee_gun_heat_sync.heat = heat;
   referee_gun_heat_sync.attempts = 0U;
@@ -342,6 +473,11 @@ APP_ArmorIdQueryStatus_t APP_RefereeCan_RequestArmorIdentity(uint8_t node_id)
     referee_armor_id_query.status = APP_ARMOR_ID_QUERY_ENUM_NOT_READY;
     return referee_armor_id_query.status;
   }
+  if (!APP_ArmorEnum_IsNodeAssigned(node_id))
+  {
+    referee_armor_id_query.status = APP_ARMOR_ID_QUERY_INVALID_NODE;
+    return referee_armor_id_query.status;
+  }
   if (referee_armor_id_query.status == APP_ARMOR_ID_QUERY_PENDING)
   {
     return APP_ARMOR_ID_QUERY_BUSY;
@@ -353,11 +489,6 @@ APP_ArmorIdQueryStatus_t APP_RefereeCan_RequestArmorIdentity(uint8_t node_id)
   if (id == 0U || BSP_Can_Send(id, NULL, 0U) == 0U)
   {
     referee_armor_id_query.status = APP_ARMOR_ID_QUERY_TX_FAILED;
-  if (!APP_ArmorEnum_IsNodeAssigned(node_id))
-  {
-    referee_armor_id_query.status = APP_ARMOR_ID_QUERY_INVALID_NODE;
-    return referee_armor_id_query.status;
-  }
     return referee_armor_id_query.status;
   }
   referee_armor_id_query.status = APP_ARMOR_ID_QUERY_PENDING;
@@ -372,51 +503,11 @@ void APP_RefereeCan_GetArmorIdentityQuery(APP_ArmorIdQuery_t *query)
 
 APP_ArmorThresholdStatus_t APP_RefereeCan_RequestArmorHitThreshold(uint8_t node_id, uint32_t threshold)
 {
-  uint8_t data[8] = {0U};
-  uint16_t id;
-  if (node_id == 0U || node_id > APP_ARMOR_ENUM_NODE_COUNT)
-  {
-    referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_INVALID_NODE;
-    return referee_armor_threshold_request.status;
-  }
-  if (threshold < APP_ARMOR_HIT_THRESHOLD_MIN || threshold > APP_ARMOR_HIT_THRESHOLD_MAX)
-  {
-    referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_REJECTED;
-    return referee_armor_threshold_request.status;
-  }
-  if (APP_ArmorEnum_IsReady() == 0U)
-  {
-    referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_ENUM_NOT_READY;
-    return referee_armor_threshold_request.status;
-  }
-  if (referee_armor_threshold_request.status == APP_ARMOR_THRESHOLD_PENDING)
-  {
-    return APP_ARMOR_THRESHOLD_BUSY;
-  }
-  referee_armor_threshold_sequence++;
-  if (referee_armor_threshold_sequence == 0U) referee_armor_threshold_sequence = 1U;
-  data[0] = APP_ARMOR_PARAM_P04_THR_HIT;
-  data[1] = (uint8_t)threshold; data[2] = (uint8_t)(threshold >> 8);
-  data[3] = (uint8_t)(threshold >> 16); data[4] = (uint8_t)(threshold >> 24);
-  data[5] = 0U; data[6] = referee_armor_threshold_sequence; data[7] = 0U;
-  id = APP_ArmorEnum_BusinessId(node_id, APP_ARMOR_OFFSET_PARAM_SET);
-  if (id == 0U || BSP_Can_Send(id, data, sizeof(data)) == 0U)
-  {
-    referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_TX_FAILED;
-    return referee_armor_threshold_request.status;
-  }
-  referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_PENDING;
-  referee_armor_threshold_request.requested_node_id = node_id;
-  referee_armor_threshold_request.sequence = data[6];
-  referee_armor_threshold_request.requested_value = threshold;
-  if (!APP_ArmorEnum_IsNodeAssigned(node_id))
-  {
-    referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_INVALID_NODE;
-    return referee_armor_threshold_request.status;
-  }
-  referee_armor_threshold_request.applied_value = 0U;
-  referee_armor_threshold_request.result = 0xFFU;
-  referee_armor_threshold_request.deadline_ms = referee_elapsed_ms + APP_ARMOR_ID_QUERY_TIMEOUT_MS;
+  /* Runtime CLI writes remain disabled.  The startup-only default write is
+     handled separately after automatic enumeration completes. */
+  (void)node_id;
+  (void)threshold;
+  referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_REJECTED;
   return referee_armor_threshold_request.status;
 }
 

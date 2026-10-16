@@ -25,16 +25,6 @@ typedef struct
 
 extern BSP_CanDiagnostics_t bsp_can_diagnostics;
 
-/* Direct debugger variables. Counts are updated by the CAN ISR or CAN task. */
-extern volatile uint32_t CAN_RX_COUNT;
-extern volatile uint32_t CAN_RX_DROP_COUNT;
-extern volatile uint32_t CAN_TX_COUNT;
-extern volatile uint32_t CAN_TX_ERROR_COUNT;
-extern volatile uint32_t CAN_ERROR_COUNT;
-extern volatile uint32_t CAN_LAST_ERROR_CODE;
-extern volatile uint32_t CAN_BUS_OFF_COUNT;
-extern volatile uint32_t CAN_RECOVERY_COUNT;
-extern volatile uint8_t CAN_READY;
 
 uint8_t BSP_Can_Init(void);
 void BSP_Can_Task(void);

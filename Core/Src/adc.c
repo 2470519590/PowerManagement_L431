@@ -1,7 +1,7 @@
 /* USER CODE BEGIN Header */
 /**
   * @file    adc.c
- * @brief   ADC1 initialization and AMMO-channel sampling.
+ * @brief   ADC1 initialization; power BSP selects PA5/PA6 per conversion.
   */
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
@@ -63,6 +63,7 @@ void MX_ADC1_Init(void)
   }
 
 
+
   /* USER CODE BEGIN ADC1_Init 2 */
 
   /* USER CODE END ADC1_Init 2 */
@@ -102,9 +103,9 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef* adcHandle)
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_GPIOC_CLK_ENABLE();
     /**ADC1 GPIO Configuration
-    PA5     ------> ADC1_IN10
+    PA5     ------> ADC1_IN10, PA6 ------> ADC1_IN11
     */
-    GPIO_InitStruct.Pin = AMMO_U_Pin;
+    GPIO_InitStruct.Pin = AMMO_U_Pin | GIMBAL_U_Pin;
     GPIO_InitStruct.Mode = GPIO_MODE_ANALOG_ADC_CONTROL;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
@@ -129,9 +130,9 @@ void HAL_ADC_MspDeInit(ADC_HandleTypeDef* adcHandle)
     __HAL_RCC_ADC_CLK_DISABLE();
 
     /**ADC1 GPIO Configuration
-    PA5     ------> ADC1_IN10
+    PA5     ------> ADC1_IN10, PA6 ------> ADC1_IN11
     */
-    HAL_GPIO_DeInit(GPIOA, AMMO_U_Pin);
+    HAL_GPIO_DeInit(GPIOA, AMMO_U_Pin | GIMBAL_U_Pin);
     HAL_NVIC_DisableIRQ(ADC1_2_IRQn);
 
   /* USER CODE BEGIN ADC1_MspDeInit 1 */

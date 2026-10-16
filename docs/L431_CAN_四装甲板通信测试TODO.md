@@ -190,7 +190,7 @@ T07 通过标准：
 1. 给四块板贴上明确的 UID/token 标签，重复同样的拔线顺序，确认 `0x8BBF5A` 对应实物确实已恢复供电和 CANH/CANL。
 2. 恢复后三块板分别读取 `can_node_diag.state`、`node_id`、`session`、`tx_fail_count`、`rx_drop_count` 和 `last_state_change_ms`。
 3. 对 `0x8BBF5A` 对应板单独断电、上电，观察其是否重新打印 `[CAN ENUM] start session=...` 和四个 `0x121` 分片。
-4. 对 L431 读取 `CAN_ERROR_COUNT`、`CAN_BUS_OFF_COUNT`、`CAN_RECOVERY_COUNT`、`CAN_RX_DROP_COUNT` 和 `g_can_trace`，确认是否存在控制器错误或邮箱异常。
+4. 对 L431 读取 `bsp_can_diagnostics.error_count`、`bus_off_count`、`recovery_count`、`rx_drop_count` 和 `bsp_can_trace`，确认是否存在控制器错误或邮箱异常。
 5. 确认四块板同时恢复后，必须在同一抓包中看到第 4 个 token 的 `0x121`、随后 4 个 `0x122/0x123`。
 
 ### 修正后的原因判断

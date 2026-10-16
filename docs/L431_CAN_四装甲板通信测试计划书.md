@@ -82,15 +82,14 @@ CAN 使用标准 11 位数据帧、经典 CAN、500 kbps。装甲板业务 ID �
 L431 侧记录：
 
 ```text
-CAN_RX_COUNT
-CAN_TX_COUNT
-CAN_RX_DROP_COUNT
-CAN_ERROR_COUNT
-CAN_LAST_ERROR_CODE
-CAN_BUS_OFF_COUNT
-CAN_RECOVERY_COUNT
-bsp_can_diagnostics
-g_can_trace
+`bsp_can_diagnostics.rx_count`
+`bsp_can_diagnostics.tx_count`
+`bsp_can_diagnostics.rx_drop_count`
+`bsp_can_diagnostics.error_count`
+`bsp_can_diagnostics.last_error_code`
+`bsp_can_diagnostics.bus_off_count`
+`bsp_can_diagnostics.recovery_count`
+`bsp_can_trace`
 armor_enum_diag
 referee_can_monitor
 referee_can_monitor.armor_nodes[4]
@@ -210,7 +209,7 @@ can_node_diag.session
 - 是否触发一次且仅一次重枚举。
 - 其他三个节点在故障期间的回复间隔。
 - 故障节点恢复后的枚举耗时和 NodeID。
-- `CAN_RX_DROP_COUNT`、发送错误、Bus-Off 和恢复计数。
+- `bsp_can_diagnostics.rx_drop_count`、发送错误、Bus-Off 和恢复计数。
 
 ### 6.8 L431 CAN 驱动和控制器异常
 
@@ -224,7 +223,7 @@ can_node_diag.session
 - RX 队列满、ISR 高负载和主循环暂时延迟。
 - 控制器停止、重新启动和状态异常。
 
-通过标准：错误可从 `g_can_trace` 和 `bsp_can_diagnostics` 定位；发送邮箱最终释放；Bus-Off 能恢复；不会无限阻塞主循环；恢复后枚举和业务自动继续。
+通过标准：错误可从 `bsp_can_trace` 和 `bsp_can_diagnostics` 定位；发送邮箱最终释放；Bus-Off 能恢复；不会无限阻塞主循环；恢复后枚举和业务自动继续。
 
 ### 6.9 系统资源和实时性
 

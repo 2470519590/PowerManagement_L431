@@ -93,6 +93,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
+    APP_Power_Process();
     APP_Protocol_Task();
     APP_RefereeCan_Task();
     APP_Match_Task();

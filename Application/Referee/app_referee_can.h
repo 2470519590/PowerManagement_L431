@@ -94,7 +94,8 @@ typedef struct
   uint32_t armor_query_tx_error_count;
   uint32_t last_rx_tick;
   uint32_t shot_count;
-  uint16_t last_speed_centimeter_per_second;
+  /* CAN byte 4..5: speed in 0.1 m/s units; 0xFFFF means invalid. */
+  uint16_t last_speed_deci_mps;
   uint8_t barrel_mask;
   uint8_t heat_level;
   uint8_t strong_fault_mask;
@@ -147,6 +148,7 @@ void APP_RefereeCan_Task(void);
 uint8_t APP_RefereeCan_IsMaintenanceSilent(void);
 /* Idempotent command. The CAN task retries until the gun returns 0x234. */
 void APP_RefereeCan_RequestGunHeat(uint8_t heat);
+void APP_RefereeCan_RequestGunNetworkProfile(uint8_t profile);
 APP_ArmorIdQueryStatus_t APP_RefereeCan_RequestArmorIdentity(uint8_t node_id);
 void APP_RefereeCan_GetArmorIdentityQuery(APP_ArmorIdQuery_t *query);
 APP_ArmorThresholdStatus_t APP_RefereeCan_RequestArmorHitThreshold(uint8_t node_id, uint32_t threshold);

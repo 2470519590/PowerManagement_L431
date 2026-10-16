@@ -310,6 +310,7 @@ static void APP_Protocol_HandleLine(char *line)
     else if (status == APP_ARMOR_THRESHOLD_BUSY) (void)APP_Protocol_Send("ARMOR,THR,ERR=BUSY");
     else if (status == APP_ARMOR_THRESHOLD_TX_FAILED) (void)APP_Protocol_Send("ARMOR,THR,ERR=CAN_TX");
     else if (status == APP_ARMOR_THRESHOLD_INVALID_NODE) (void)APP_Protocol_Send("ARMOR,THR,ERR=INVALID_NODE");
+    else if (status == APP_ARMOR_THRESHOLD_REJECTED) (void)APP_Protocol_Send("ARMOR,THR,ERR=LOCAL_ONLY");
     else (void)APP_Protocol_Send("ARMOR,THR,ERR=RANGE");
     if (status != APP_ARMOR_THRESHOLD_PENDING)
     {
@@ -322,6 +323,21 @@ static void APP_Protocol_HandleLine(char *line)
   {
     (void)APP_Protocol_Send("PONG");
     return;
+  }
+  else if (strncmp(line, "CUR,RSV=", 8U) == 0)
+  {
+    ack_name = "CUR,RSV";
+    command_ok = APP_Protocol_ParseUnsigned(&line[8], &value) && APP_Power_SetGimbalCurrentLimit(value);
+  }
+  else if (strncmp(line, "PWR,RSV=", 8U) == 0)
+  {
+    ack_name = "PWR,RSV";
+    command_ok = APP_Protocol_ParseUnsigned(&line[8], &value) && value <= 65535U && APP_Power_SetGimbalPowerLimit((uint16_t)value);
+  }
+  else if (strncmp(line, "BUF,RSV=", 8U) == 0)
+  {
+    ack_name = "BUF,RSV";
+    command_ok = APP_Protocol_ParseDeciJoule(&line[8], &buffer_deci_j) && APP_Power_SetGimbalBufferEnergy(buffer_deci_j);
   }
   else if (strncmp(line, "PWR=", 4U) == 0)
   {
@@ -530,7 +546,9 @@ static void APP_Protocol_SendStatus(void)
     protocol_status_pending = 1U;
   }
 
-  length = snprintf(status, sizeof(status),
+  if (protocol_status_pending == 1U)
+  {
+    length = snprintf(status, sizeof(status),
                     "STA,PAVG=%lu,IAVG=%lu,OV=%u,SAT=%u,CUT=%u,OCP=%u,BUF=%u.%u,LIM=%u,CUR=%lu,CHS=%s,RSV=%s,PROT=%s",
                     (unsigned long)protocol_status_snapshot.chassis_power_avg_w,
                     (unsigned long)protocol_status_snapshot.chassis_current_avg_ma,
@@ -545,11 +563,33 @@ static void APP_Protocol_SendStatus(void)
                     (protocol_status_snapshot.switch_chassis == POWER_SWITCH_ON) ? "ON" : "OFF",
                     (protocol_status_snapshot.switch_reserved == POWER_SWITCH_ON) ? "ON" : "OFF",
                     (protocol_status_snapshot.fire_prohibited == 0U) ? "ON" : "OFF");
-  if ((length > 0) && ((uint16_t)length < sizeof(status)) &&
-      (APP_Protocol_Send(status) != 0U))
+    if ((length > 0) && ((uint16_t)length < sizeof(status)) &&
+        (APP_Protocol_Send(status) != 0U))
+    {
+      protocol_status_pending = 2U;
+    }
+  }
+  if (protocol_status_pending == 2U)
   {
-    protocol_status_pending = 0U;
-    protocol_last_status_sequence = protocol_status_sequence;
+    length = snprintf(status, sizeof(status),
+      "STA,RSV,PAVG=%lu,IAVG=%lu,OV=%u,CUT=%u,OCP=%u,ADCERR=%u,BUF=%u.%u,LIM=%u,CUR=%lu,SW=%s,PROT=%s",
+      (unsigned long)protocol_status_snapshot.gimbal_power_avg_w,
+      (unsigned long)protocol_status_snapshot.gimbal_current_avg_ma,
+      protocol_status_snapshot.gimbal_power_limit_exceeded,
+      protocol_status_snapshot.gimbal_power_cut_active,
+      protocol_status_snapshot.gimbal_current_overload_active,
+      protocol_status_snapshot.gimbal_adc_fault_active,
+      protocol_status_snapshot.gimbal_buffer_deci_j / 10U,
+      protocol_status_snapshot.gimbal_buffer_deci_j % 10U,
+      protocol_status_snapshot.gimbal_power_limit_w,
+      (unsigned long)protocol_status_snapshot.gimbal_current_limit_ma,
+      protocol_status_snapshot.switch_reserved == POWER_SWITCH_ON ? "ON" : "OFF",
+      protocol_status_snapshot.gimbal_fire_prohibited ? "OFF" : "ON");
+    if (length > 0 && length < (int)sizeof(status) && APP_Protocol_Send(status) != 0U)
+    {
+      protocol_status_pending = 0U;
+      protocol_last_status_sequence = protocol_status_sequence;
+    }
   }
 }
 
@@ -593,4 +633,9 @@ static void APP_Protocol_SendRaw(void)
   {
     (void)APP_Protocol_Send(message);
   }
+  length = snprintf(message, sizeof(message), "RAW,RSV,ADC=%u,I=%lu,P=%lu",
+                    (unsigned int)raw.adc_gimbal_raw,
+                    (unsigned long)raw.gimbal_current_ma,
+                    (unsigned long)raw.gimbal_power_w);
+  if (length > 0 && length < (int)sizeof(message)) (void)APP_Protocol_Send(message);
 }
