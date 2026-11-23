@@ -1,0 +1,103 @@
+{
+  "clock": "HSI16",
+  "elapsed_seconds": 599.999998,
+  "samples": 601,
+  "frames": 0,
+  "edges": 18052842,
+  "frame_rate": 0.0,
+  "command_counts": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "errors": {
+    "missing_mod256": 0,
+    "duplicate": 0,
+    "crc8": 0,
+    "crc16": 0,
+    "format": 0,
+    "uart_stop": 329,
+    "period_bad": 0,
+    "ring_drop": 0,
+    "payload_errors": 0
+  },
+  "baseline_errors": {
+    "missing_mod256": 0,
+    "duplicate": 0,
+    "crc8": 0,
+    "crc16": 0,
+    "format": 0,
+    "uart_stop": 92,
+    "period_bad": 0,
+    "ring_drop": 0,
+    "payload_errors": 0
+  },
+  "final_errors": {
+    "missing_mod256": 0,
+    "duplicate": 0,
+    "crc8": 0,
+    "crc16": 0,
+    "format": 0,
+    "uart_stop": 421,
+    "period_bad": 0,
+    "ring_drop": 0,
+    "payload_errors": 0
+  },
+  "histogram_count": 18050143,
+  "histogram_outside": 2699,
+  "period_min_ticks": 2645,
+  "period_max_ticks": 2675,
+  "device_final_period_min_ticks": 2642,
+  "device_final_period_max_ticks": 2675,
+  "mixed_period_mean_ticks": 2658.863278368487,
+  "mixed_period_relative_shift_percent": 0.286829246628173,
+  "edge_rate_hz": 30088.070100293568,
+  "interval_min_seconds": 0.9999940000000009,
+  "interval_max_seconds": 1.000005999999999,
+  "sender_before": [
+    3,
+    0,
+    44,
+    0,
+    1,
+    32000000,
+    1
+  ],
+  "sender_after": [
+    22577,
+    0,
+    170714,
+    0,
+    1,
+    32000000,
+    1
+  ],
+  "hse_control_rebuild_sha256": "c8ccbd2ab0fed420efa0668276cdc5da3ab594a089266d6714388fab0c61f23b",
+  "hse_restored_check": {
+    "log_windows": 11,
+    "frames": 341,
+    "errors": {
+      "missing_mod256": 0,
+      "duplicate": 0,
+      "crc8": 0,
+      "crc16": 0,
+      "format": 0,
+      "uart_stop": 0,
+      "period_bad": 0,
+      "ring_drop": 0,
+      "payload_errors": 0
+    }
+  },
+  "sender_delta": [
+    22574,
+    0,
+    170670,
+    0,
+    0,
+    0,
+    0
+  ],
+  "decoded_business_ok": false,
+  "raw_sha256": "ea30da5260537e49f518b30298412d2f2422abca6ab733c5b95881d707ff1893"
+}

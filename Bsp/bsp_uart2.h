@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "stm32l4xx_hal.h"
 
-#define BSP_UART2_TX_MAX_LENGTH 16U
+#define BSP_UART2_TX_MAX_LENGTH 24U
 
 typedef struct {
   volatile uint32_t rx_drop_count;

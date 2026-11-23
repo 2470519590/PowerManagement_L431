@@ -149,6 +149,7 @@ uint8_t APP_RefereeCan_IsMaintenanceSilent(void);
 /* Idempotent command. The CAN task retries until the gun returns 0x234. */
 void APP_RefereeCan_RequestGunHeat(uint8_t heat);
 void APP_RefereeCan_RequestGunNetworkProfile(uint8_t profile);
+void APP_RefereeCan_SetMotion(uint8_t motion);
 APP_ArmorIdQueryStatus_t APP_RefereeCan_RequestArmorIdentity(uint8_t node_id);
 void APP_RefereeCan_GetArmorIdentityQuery(APP_ArmorIdQuery_t *query);
 APP_ArmorThresholdStatus_t APP_RefereeCan_RequestArmorHitThreshold(uint8_t node_id, uint32_t threshold);

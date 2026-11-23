@@ -1,0 +1,346 @@
+{
+  "version": 1,
+  "finished": 1,
+  "started_ms": 5000,
+  "ended_ms": 305000,
+  "irqs": 8992304,
+  "blackout_epoch": 83089,
+  "adjacent_visible": 8855290,
+  "crossed_blackout": 137013,
+  "short_visible": 450,
+  "long_visible": 0,
+  "interval_min": 90,
+  "interval_max": 1101,
+  "latency_cnt_max": 534,
+  "saved": 32,
+  "events": [
+    {
+      "cycle": 5604093,
+      "interval": 90,
+      "cnt": 93,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 1214,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 20755997,
+      "interval": 90,
+      "cnt": 93,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 1325,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 67035690,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 1664,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 89970800,
+      "interval": 90,
+      "cnt": 93,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 1832,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 109902742,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 1978,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 110722356,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 1984,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 135569836,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 2166,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 158368206,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 2333,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 166969542,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 2396,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 172294808,
+      "interval": 90,
+      "cnt": 93,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 2435,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 179803035,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 2490,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 211748595,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 2724,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 219529636,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 2781,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 259801652,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 3076,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 281509569,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 3235,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 291202583,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 3306,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 371202264,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 532,
+      "gpio": 65,
+      "blackout_epoch": 3892,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 382123183,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 3972,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 387856810,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 4014,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 397687752,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 4086,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 434548595,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 4356,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 437415197,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 532,
+      "gpio": 65,
+      "blackout_epoch": 4377,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 446561252,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 4444,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 456663196,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 4518,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 480008704,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 4689,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 486834499,
+      "interval": 90,
+      "cnt": 91,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 4739,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 488335491,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 4750,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 498029676,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 4821,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 499941328,
+      "interval": 90,
+      "cnt": 93,
+      "arr": 533,
+      "gpio": 65,
+      "blackout_epoch": 4835,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 504309756,
+      "interval": 90,
+      "cnt": 92,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 4867,
+      "dma_isr": 458752,
+      "remaining": 446
+    },
+    {
+      "cycle": 512363156,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 4926,
+      "dma_isr": 458752,
+      "remaining": 190
+    },
+    {
+      "cycle": 521510063,
+      "interval": 91,
+      "cnt": 91,
+      "arr": 534,
+      "gpio": 65,
+      "blackout_epoch": 4993,
+      "dma_isr": 458752,
+      "remaining": 446
+    }
+  ],
+  "visible_interval_us": [
+    2.8125,
+    34.40625
+  ],
+  "interval_accounting_ok": true,
+  "visible_fraction": 0.9847633025710989,
+  "duration_ms": 300000,
+  "note": "All IRQs counted. Adjacent-visible samples exclude crossings of the driver IRQ-masked section or CNT>100 ISR latency indications on either endpoint. These are diagnostic classifications only; not every physical edge is observed, and no receiver/output filtering is applied."
+}

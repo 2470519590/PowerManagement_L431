@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "../Application/Referee/app_referee_can.c"
+#include "../Application/Referee/app_armor_threshold.c"
+uint8_t APP_ArmorThresholdStore_Load(uint32_t values[4][2]) { (void)values; return 0; }
+uint8_t APP_ArmorThresholdStore_Save(const uint32_t values[4][2]) { (void)values; return 1; }
 static uint32_t Token(const uint8_t *uid);
 static uint16_t Crc(const uint8_t *uid);
 

@@ -14,18 +14,19 @@ static volatile uint8_t can_recovery_pending;
 static volatile uint32_t can_recovery_due_tick;
 
 BSP_CanDiagnostics_t bsp_can_diagnostics;
+static void BSP_Can_ResetTx(void);
 
 /* ==================== 死前追踪：放在 .noinit 段（启动不清零，跨复位保留） ====================
  * 用法：不插 SWD 跑到它不出帧 → 再插 SWD（哪怕 attach 复位了也没关系）→ Watch 里看 bsp_can_trace
  *   bsp_can_trace.tx_log[32]：最近 32 次发送，最新一条 = (tx_head-1)%32
- *     .result 1=OK 2=等RQCP超时(5ms) 3=TXOK=0(仲裁/ACK失败) 4=未ready 5=无空闲邮箱
+ *     .result 1=OK 2=等RQCP超时(5ms) 3=TXOK=0 4=未ready 5=无空闲邮箱 9=仲裁失败后重发
  *   bsp_can_trace.esr_now：CAN1->ESR  TEC=[23:16] REC=[15:8] LEC=[6:4] BOFF=[2] EPVF=[1]
  *   bsp_can_trace.tsr_now：CAN1->TSR  TME0/1/2=[26/27/28] 为 1 表示邮箱空闲
  *   bsp_can_trace.boot_count：每次复位 +1（插 SWD 那次也会 +1）→ 判断是否发生过复位
  * 判据：TEC 涨且 LEC=3 → 无人 ACK；LEC=1/2/4/5 → 物理层位错；TME 不恢复 → 邮箱被占死
  */
 #define BSP_CAN_TRACE_DEPTH 32U
-#define BSP_CAN_TRACE_MAGIC  0x43414E33u   /* trace layout revision 3: fresh RX-only diagnosis */
+#define BSP_CAN_TRACE_MAGIC  0x43414E34u   /* revision 4: keep completion flags before clearing */
 
 typedef struct
 {
@@ -151,6 +152,7 @@ uint8_t BSP_Can_Init(void)
   }
   bsp_can_trace.boot_count = bsp_can_trace.boot_count + 1U;
 
+  BSP_Can_ResetTx();
   can_rx_head = 0U;
   can_rx_tail = 0U;
   can_recovery_pending = 0U;
@@ -160,10 +162,12 @@ uint8_t BSP_Can_Init(void)
   filter.FilterBank = 0U;
   filter.FilterMode = CAN_FILTERMODE_IDMASK;
   filter.FilterScale = CAN_FILTERSCALE_32BIT;
-  filter.FilterIdHigh = 0U;
+  /* Power slave only: 0x300..0x33F, standard data frames. Do not queue
+   * armor enumeration, gun traffic or CAN-Bootloader streaming data. */
+  filter.FilterIdHigh = 0x300U << 5U;
   filter.FilterIdLow = 0U;
-  filter.FilterMaskIdHigh = 0U;
-  filter.FilterMaskIdLow = 0U;
+  filter.FilterMaskIdHigh = 0x7C0U << 5U;
+  filter.FilterMaskIdLow = 0x0006U; /* match IDE=0 and RTR=0 */
   filter.FilterFIFOAssignment = CAN_FILTER_FIFO0;
   filter.FilterActivation = ENABLE;
   filter.SlaveStartFilterBank = 14U;
@@ -297,99 +301,103 @@ uint8_t BSP_Can_Read(BSP_CanFrame_t *frame)
   return 1U;
 }
 
-uint8_t BSP_Can_Send(uint16_t standard_id, const uint8_t *data, uint8_t dlc)
+uint8_t BSP_Can_GetHealth(void)
 {
-  CAN_TxHeaderTypeDef header = {0};
-  uint8_t empty_data[8] = {0};
-  uint32_t mailbox;
-  uint32_t rqcp;
-  uint32_t txok;
-  uint32_t start_tick;
+  uint32_t esr = hcan1.Instance->ESR;
+  return (uint8_t)(((esr & CAN_ESR_EWGF) ? 1U : 0U) |
+                   ((esr & CAN_ESR_EPVF) ? 2U : 0U) |
+                   ((esr & CAN_ESR_BOFF) ? 4U : 0U));
+}
 
+/* 正式电管仅保持一条在途回复，主循环不用等待CAN位流完成。 */
+static struct {
+  BSP_CanFrame_t frame;
+  uint32_t mailbox, rqcp, txok, started;
+  uint8_t active;
+} can_tx;
+static void BSP_Can_ResetTx(void) { can_tx.active=0U; }
+
+static uint8_t BSP_Can_Submit(void)
+{
+  CAN_TxHeaderTypeDef header = {.StdId=can_tx.frame.standard_id, .IDE=CAN_ID_STD,
+    .RTR=CAN_RTR_DATA, .DLC=can_tx.frame.dlc, .TransmitGlobalTime=DISABLE};
+  if (HAL_CAN_AddTxMessage(&hcan1,&header,can_tx.frame.data,&can_tx.mailbox)!=HAL_OK) {
+    BSP_Can_RecordFirstFault(can_tx.frame.standard_id,5U);
+    bsp_can_trace.tx_nomailbox++;
+    BSP_Can_RecordTx(can_tx.frame.standard_id,5U);
+    return 0U;
+  }
+  if (can_tx.mailbox==CAN_TX_MAILBOX0) {can_tx.rqcp=CAN_TSR_RQCP0;can_tx.txok=CAN_TSR_TXOK0;}
+  else if (can_tx.mailbox==CAN_TX_MAILBOX1) {can_tx.rqcp=CAN_TSR_RQCP1;can_tx.txok=CAN_TSR_TXOK1;}
+  else if (can_tx.mailbox==CAN_TX_MAILBOX2) {can_tx.rqcp=CAN_TSR_RQCP2;can_tx.txok=CAN_TSR_TXOK2;}
+  else return 0U;
+  return 1U;
+}
+uint8_t BSP_Can_SendStart(uint16_t id,const uint8_t *data,uint8_t dlc)
+{
+  if (can_tx.active) return 0U;
   bsp_can_trace.tx_attempt++;
-
-  if ((standard_id > 0x7FFU) || (dlc > 8U) ||
-      ((dlc != 0U) && (data == NULL)) ||
-      (bsp_can_diagnostics.ready == 0U))
-  {
-    BSP_Can_RecordFirstFault(standard_id, 4U);
-    bsp_can_trace.tx_notready++;
-    BSP_Can_RecordTx(standard_id, 4U);
-    bsp_can_diagnostics.tx_error_count++;
-
+  if (id>0x7FFU || dlc>8U || (dlc && !data) || !bsp_can_diagnostics.ready) {
+    BSP_Can_RecordFirstFault(id,4U);bsp_can_trace.tx_notready++;
+    BSP_Can_RecordTx(id,4U);bsp_can_diagnostics.tx_error_count++;
     return 0U;
   }
-
-  header.StdId = standard_id;
-  header.IDE = CAN_ID_STD;
-  header.RTR = CAN_RTR_DATA;
-  header.DLC = dlc;
-  header.TransmitGlobalTime = DISABLE;
-  if (HAL_CAN_AddTxMessage(&hcan1, &header,
-                            (uint8_t *)((data != NULL) ? data : empty_data),
-                            &mailbox) != HAL_OK)
-  {
-    BSP_Can_RecordFirstFault(standard_id, 5U);
-    bsp_can_trace.tx_nomailbox++;
-    BSP_Can_RecordTx(standard_id, 5U);
-    bsp_can_diagnostics.tx_error_count++;
-
-    return 0U;                 /* 邮箱占用由 BSP_Can_Task 监控，超时强制重启 */
-  }
-
-  if (mailbox == CAN_TX_MAILBOX0) { rqcp = CAN_TSR_RQCP0; txok = CAN_TSR_TXOK0; }
-  else if (mailbox == CAN_TX_MAILBOX1) { rqcp = CAN_TSR_RQCP1; txok = CAN_TSR_TXOK1; }
-  else if (mailbox == CAN_TX_MAILBOX2) { rqcp = CAN_TSR_RQCP2; txok = CAN_TSR_TXOK2; }
-  else
-  {
-    BSP_Can_RecordFirstFault(standard_id, 5U);
-    bsp_can_trace.tx_nomailbox++;
-    BSP_Can_RecordTx(standard_id, 5U);
-    bsp_can_diagnostics.tx_error_count++;
-    return 0U;
-  }
-
-  /* NART is enabled: arbitration loss or a missing ACK completes with
-   * RQCP set and TXOK clear, so the caller can retry by protocol policy.
-   * 关键修复：超时分支必须 abort 邮箱，否则该邮箱被永久占住，三个邮箱占满后
-   * HAL_CAN_AddTxMessage 恒返回 HAL_ERROR → 整条 CAN 彻底停发。 */
-  start_tick = HAL_GetTick();
-  while ((hcan1.Instance->TSR & rqcp) == 0U)
-  {
-    if (((hcan1.Instance->ESR & CAN_ESR_BOFF) != 0U) ||
-        ((uint32_t)(HAL_GetTick() - start_tick) >= BSP_CAN_TX_TIMEOUT_MS))
-    {
-      BSP_Can_RecordFirstFault(standard_id, 2U);
-      (void)HAL_CAN_AbortTxRequest(&hcan1, mailbox);
-      bsp_can_trace.tx_abort_count++;
-      bsp_can_trace.tx_timeout++;
-      bsp_can_diagnostics.tx_error_count++;
-
-      BSP_Can_RecordTx(standard_id, 2U);
-      if ((hcan1.Instance->TSR & rqcp) == 0U)
-      {
-        bsp_can_trace.tx_abort_fail++;        /* abort 也没释放：交给 Task 重启控制器 */
-        BSP_Can_RecordTx(standard_id, 6U);
-      }
-      return 0U;
+  can_tx.frame=(BSP_CanFrame_t){.standard_id=id,.dlc=dlc};
+  for (unsigned i=0;i<dlc;i++)can_tx.frame.data[i]=data[i];
+  can_tx.started=HAL_GetTick();
+  if (!BSP_Can_Submit()) {bsp_can_diagnostics.tx_error_count++;return 0U;}
+  can_tx.active=1U;
+  return 1U;
+}
+uint8_t BSP_Can_SendPoll(void)
+{
+  if (!can_tx.active) return BSP_CAN_TX_IDLE;
+  uint16_t id=can_tx.frame.standard_id;
+  uint32_t completion=hcan1.Instance->TSR;
+  if (completion & can_tx.rqcp) {
+    if (completion & can_tx.txok) {
+      bsp_can_trace.tx_ok++;bsp_can_diagnostics.tx_count++;
+      BSP_Can_RecordTx(id,1U);hcan1.Instance->TSR=can_tx.rqcp;
+      can_tx.active=0U;return BSP_CAN_TX_OK;
+    }
+    uint32_t alst=can_tx.txok<<1U,terr=can_tx.txok<<2U;
+    if (completion & alst)bsp_can_diagnostics.tx_arbitration_lost_count++;
+    if (completion & terr)bsp_can_diagnostics.tx_bus_error_count++;
+    if ((completion & alst) && !(completion & terr) &&
+        !(hcan1.Instance->ESR & CAN_ESR_BOFF) &&
+        (uint32_t)(HAL_GetTick()-can_tx.started)<BSP_CAN_TX_TIMEOUT_MS) {
+      BSP_Can_RecordFirstFault(id,9U);BSP_Can_RecordTx(id,9U);
+      hcan1.Instance->TSR=can_tx.rqcp;
+      bsp_can_diagnostics.tx_arbitration_retry_count++;
+      if (BSP_Can_Submit())return BSP_CAN_TX_PENDING;
+    } else {
+      BSP_Can_RecordFirstFault(id,3U);bsp_can_trace.tx_txok0++;
+      BSP_Can_RecordTx(id,3U);hcan1.Instance->TSR=can_tx.rqcp;
+    }
+  } else {
+    if (!(hcan1.Instance->ESR & CAN_ESR_BOFF) &&
+        (uint32_t)(HAL_GetTick()-can_tx.started)<BSP_CAN_TX_TIMEOUT_MS) {
+      bsp_can_diagnostics.tx_pending_poll_count++;
+      return BSP_CAN_TX_PENDING;
+    }
+    BSP_Can_RecordFirstFault(id,2U);
+    (void)HAL_CAN_AbortTxRequest(&hcan1,can_tx.mailbox);
+    bsp_can_trace.tx_abort_count++;bsp_can_trace.tx_timeout++;
+    BSP_Can_RecordTx(id,2U);
+    if (!(hcan1.Instance->TSR & can_tx.rqcp)) {
+      bsp_can_trace.tx_abort_fail++;BSP_Can_RecordTx(id,6U);
     }
   }
-  if ((hcan1.Instance->TSR & txok) == 0U)
-  {
-    BSP_Can_RecordFirstFault(standard_id, 3U);
-    hcan1.Instance->TSR = rqcp;
-    bsp_can_trace.tx_txok0++;
-    BSP_Can_RecordTx(standard_id, 3U);
-    bsp_can_diagnostics.tx_error_count++;
-
-    return 0U;
-  }
-  hcan1.Instance->TSR = rqcp;
-
-  bsp_can_trace.tx_ok++;
-  BSP_Can_RecordTx(standard_id, 1U);
-  bsp_can_diagnostics.tx_count++;
-  return 1U;
+  bsp_can_diagnostics.tx_error_count++;can_tx.active=0U;
+  return BSP_CAN_TX_FAILED;
+}
+/* 保留旧模块兼容接口；正式APP_PowerCan_Task只调用Start/Poll。 */
+uint8_t BSP_Can_Send(uint16_t id,const uint8_t *data,uint8_t dlc)
+{
+  if (!BSP_Can_SendStart(id,data,dlc))return 0U;
+  uint8_t result;
+  do {result=BSP_Can_SendPoll();} while (result==BSP_CAN_TX_PENDING);
+  return result==BSP_CAN_TX_OK;
 }
 
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)

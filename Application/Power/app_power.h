@@ -21,7 +21,8 @@ typedef enum
 typedef enum
 {
   POWER_CHANNEL_CHASSIS = 0U,
-  POWER_CHANNEL_GIMBAL,
+  POWER_CHANNEL_OTHER,
+  POWER_CHANNEL_GIMBAL = POWER_CHANNEL_OTHER, /* Legacy name, same channel 1. */
   POWER_CHANNEL_COUNT
 } PowerChannel_t;
 
@@ -45,6 +46,11 @@ typedef struct
   PowerFault_t last_fault;
   PowerSwitchState_t switch_state;
   PowerSwitchState_t requested_state;
+  uint8_t power_control_enabled; /* Chassis PDF energy algorithm; other channel stays disabled. */
+  uint32_t power_limit_mw;
+  uint32_t buffer_mj;
+  uint32_t buffer_max_mj;
+  uint16_t buffer_max_deci_j;
 } PowerChannelState_t;
 
 typedef struct
@@ -138,20 +144,31 @@ extern volatile PowerMonitorState_t power_monitor;
 
 void APP_Power_Init(uint8_t watchdog_reset_detected);
 void APP_Power_Process(void);
+void APP_Power_GetStateSnapshot(PowerMonitorState_t *snapshot);
+/* Channel 0 chassis / 1 other. Uses the existing power-control conditions. */
+uint8_t APP_Power_SetOutputState(PowerChannel_t channel, PowerSwitchState_t state);
 uint8_t APP_Power_GetLatestReportSnapshot(PowerReportSnapshot_t *snapshot,
                                            uint32_t *sequence);
 void APP_Power_GetRawSnapshot(PowerRawSnapshot_t *snapshot);
 void APP_Power_GetFaultSnapshot(PowerFaultSnapshot_t *snapshot);
 uint8_t APP_Power_SetApplicationPowerLimit(uint16_t power_limit_w);
+uint8_t APP_Power_SetChassisPowerLimitMilliwatt(uint32_t power_limit_mw);
 uint8_t APP_Power_SetApplicationBufferEnergy(uint16_t buffer_energy_deci_j);
 uint8_t APP_Power_SetSafetyCurrentLimit(uint32_t current_limit_ma);
 uint8_t APP_Power_SetGimbalCurrentLimit(uint32_t current_limit_ma);
 uint8_t APP_Power_SetGimbalPowerLimit(uint16_t power_limit_w);
 uint8_t APP_Power_SetGimbalBufferEnergy(uint16_t buffer_deci_j);
 uint8_t APP_Power_ForceChassisState(PowerSwitchState_t state);
+/* Legacy Force/Reserved names do not bypass power-control conditions. */
 uint8_t APP_Power_ForceReservedState(PowerSwitchState_t state);
 uint8_t APP_Power_RequestChassisOn(void);
 uint8_t APP_Power_RequestReservedOn(void);
+uint8_t APP_Power_ClearChannelOvercurrent(PowerChannel_t channel);
+uint8_t APP_Power_SetControlEnabled(PowerChannel_t channel, uint8_t enabled);
 void APP_Power_OverLimitCallback(void);
+uint8_t APP_Power_SetOutputs(uint8_t mask, uint8_t values);
+/* 仅旁路测量/功率/过流导致的关断；不代替明确开关命令。 */
+uint8_t APP_Power_SetEmergency(uint8_t enabled);
+uint8_t APP_Power_GetEmergency(void);
 
 #endif /* APP_POWER_H */

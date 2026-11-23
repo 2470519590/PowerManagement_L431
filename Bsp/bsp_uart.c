@@ -2,23 +2,22 @@
 #include "bsp_uart2.h"
 #include "usart.h"
 
-#define BSP_UART_TX_QUEUE_DEPTH 4U
-#define BSP_UART_RX_BUFFER_SIZE 128U
+#define BSP_UART_TX_QUEUE_DEPTH 8U
 
 static uint8_t uart_tx_queue[BSP_UART_TX_QUEUE_DEPTH][BSP_UART_TX_MAX_LENGTH];
 static uint16_t uart_tx_length[BSP_UART_TX_QUEUE_DEPTH];
 static volatile uint8_t uart_tx_head;
 static volatile uint8_t uart_tx_tail;
 static volatile uint8_t uart_tx_busy;
-static uint8_t uart_rx_byte;
-static uint8_t uart_rx_buffer[BSP_UART_RX_BUFFER_SIZE];
-static volatile uint8_t uart_rx_head;
-static volatile uint8_t uart_rx_tail;
 
 static void BSP_Uart_StartNextTx(void)
 {
+  /* Both the main task and TX-complete ISR start queued transfers. */
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
   if ((uart_tx_busy != 0U) || (uart_tx_tail == uart_tx_head))
   {
+    __set_PRIMASK(primask);
     return;
   }
 
@@ -28,6 +27,7 @@ static void BSP_Uart_StartNextTx(void)
   {
     uart_tx_busy = 0U;
   }
+  __set_PRIMASK(primask);
 }
 
 void BSP_Uart_Init(void)
@@ -37,9 +37,6 @@ void BSP_Uart_Init(void)
   uart_tx_head = 0U;
   uart_tx_tail = 0U;
   uart_tx_busy = 0U;
-  uart_rx_head = 0U;
-  uart_rx_tail = 0U;
-  (void)HAL_UART_Receive_IT(&hlpuart1, &uart_rx_byte, 1U);
 }
 
 void BSP_Uart_Task(void)
@@ -76,14 +73,8 @@ uint8_t BSP_Uart_Send(const uint8_t *data, uint16_t length)
 
 uint8_t BSP_Uart_ReadByte(uint8_t *data)
 {
-  if ((data == NULL) || (uart_rx_tail == uart_rx_head))
-  {
-    return 0U;
-  }
-
-  *data = uart_rx_buffer[uart_rx_tail];
-  uart_rx_tail = (uint8_t)((uart_rx_tail + 1U) % BSP_UART_RX_BUFFER_SIZE);
-  return 1U;
+  (void)data;
+  return 0U;
 }
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
@@ -103,25 +94,11 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-  uint8_t next_head;
-
   if ((huart != NULL) && (huart->Instance == USART2))
   {
     BSP_Uart2_OnRxCplt(huart);
     return;
   }
-  if ((huart == NULL) || (huart->Instance != LPUART1))
-  {
-    return;
-  }
-
-  next_head = (uint8_t)((uart_rx_head + 1U) % BSP_UART_RX_BUFFER_SIZE);
-  if (next_head != uart_rx_tail)
-  {
-    uart_rx_buffer[uart_rx_head] = uart_rx_byte;
-    uart_rx_head = next_head;
-  }
-  (void)HAL_UART_Receive_IT(&hlpuart1, &uart_rx_byte, 1U);
 }
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
@@ -130,9 +107,5 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
   {
     BSP_Uart2_OnError(huart);
     return;
-  }
-  if ((huart != NULL) && (huart->Instance == LPUART1))
-  {
-    (void)HAL_UART_Receive_IT(&hlpuart1, &uart_rx_byte, 1U);
   }
 }

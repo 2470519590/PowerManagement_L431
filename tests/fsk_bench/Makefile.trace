@@ -1,0 +1,21 @@
+override BUILD_DIR := build/fsk_trace
+override TARGET := L431_FSK_TRACE
+include Makefile
+C_SOURCES += tests/fsk_bench/bench_main.c tests/fsk_bench/trace.c
+C_INCLUDES += -Itests/fsk_bench
+CFLAGS += -DPOWER_LINK_TRACE
+ifdef TRACE_END_MS
+CFLAGS += -DPOWER_LINK_TRACE_END_MS=$(TRACE_END_MS)
+endif
+ifeq ($(TRACE_POLL),1)
+CFLAGS += -DPOWER_LINK_TRACE_POLL
+endif
+vpath %.c tests/fsk_bench
+$(BUILD_DIR)/main.o: CFLAGS += -Dmain=L431_ProductionMain_NotCalled
+.PHONY: FORCE_TRACE_CONFIG
+FORCE_TRACE_CONFIG:
+$(BUILD_DIR)/bench_main.o: tests/fsk_bench/bench_main.c tests/fsk_bench/trace.h FORCE_TRACE_CONFIG | $(BUILD_DIR)
+	$(CC) -c $(CFLAGS) $< -o $@
+$(BUILD_DIR)/trace.o: tests/fsk_bench/trace.c tests/fsk_bench/trace.h | $(BUILD_DIR)
+	$(CC) -c $(CFLAGS) $< -o $@
+$(BUILD_DIR)/$(TARGET).elf: $(BUILD_DIR)/bench_main.o $(BUILD_DIR)/trace.o

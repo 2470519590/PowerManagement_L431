@@ -48,8 +48,9 @@ void MX_CAN1_Init(void)
   hcan1.Init.TimeTriggeredMode = DISABLE;
   hcan1.Init.AutoBusOff = DISABLE;
   hcan1.Init.AutoWakeUp = DISABLE;
-  /* Polling, assignment and their ACKs retry at protocol level. A missing
-   * receiver must not keep a hardware mailbox in automatic retransmission. */
+  /* A missing receiver must not hold a hardware mailbox indefinitely.
+   * BSP retries ALST-only completions within the shared 5ms send budget;
+   * real transmission errors still return to the application. */
   hcan1.Init.AutoRetransmission = DISABLE;
   hcan1.Init.ReceiveFifoLocked = DISABLE;
   hcan1.Init.TransmitFifoPriority = DISABLE;

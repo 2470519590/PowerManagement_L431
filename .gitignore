@@ -1,7 +1,9 @@
 # Build outputs
 /build/
 /tmp/
-/.vscode/
+.vscode/
+__pycache__/
+*.py[cod]
 
 # Object / dependency / listing files
 *.o

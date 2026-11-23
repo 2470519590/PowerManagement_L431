@@ -1,5 +1,6 @@
 #include "app_referee_can.h"
 #include "app_armor_enum.h"
+#include "app_armor_threshold.h"
 #include "bsp_can.h"
 #include "bsp_time.h"
 #include <stddef.h>
@@ -35,10 +36,6 @@
 #define APP_REFEREE_CAN_NODE_OFFLINE_MS 1000u
 #define APP_REFEREE_CAN_GUN_CONTROL_RETRY_MS 100u
 #define APP_REFEREE_CAN_GUN_CONTROL_BACKOFF_MS 1000u
-#define APP_ARMOR_STARTUP_HIT_THRESHOLD 700000UL
-#define APP_ARMOR_STARTUP_THRESHOLD_RETRY_MS 100U
-#define APP_ARMOR_STARTUP_THRESHOLD_TX_RETRY_MS 20U
-#define APP_ARMOR_STARTUP_THRESHOLD_MAX_ATTEMPTS 5U
 
 APP_RefereeCanMonitor_t referee_can_monitor;
 static volatile uint32_t referee_elapsed_ms;
@@ -47,14 +44,6 @@ static uint32_t referee_last_armor_query_ms;
 static uint8_t referee_armor_query_node;
 static APP_ArmorIdQuery_t referee_armor_id_query;
 static APP_ArmorThresholdRequest_t referee_armor_threshold_request;
-static uint8_t referee_armor_threshold_sequence;
-static uint8_t referee_startup_threshold_active;
-static uint8_t referee_startup_threshold_done[APP_ARMOR_ENUM_NODE_COUNT];
-static uint8_t referee_startup_threshold_pending;
-static uint8_t referee_startup_threshold_node;
-static uint8_t referee_startup_threshold_sequence;
-static uint8_t referee_startup_threshold_attempts;
-static uint32_t referee_startup_threshold_next_ms;
 typedef struct
 {
   uint8_t pending;
@@ -92,78 +81,6 @@ static void APP_RefereeCan_Tick1ms(void) { referee_elapsed_ms++; }
 static uint16_t APP_RefereeCan_ReadLe16(const uint8_t *d) { return (uint16_t)((uint16_t)d[0] | ((uint16_t)d[1] << 8U)); }
 static uint32_t APP_RefereeCan_ReadLe32(const uint8_t *d) { return (uint32_t)d[0] | ((uint32_t)d[1] << 8U) | ((uint32_t)d[2] << 16U) | ((uint32_t)d[3] << 24U); }
 static uint32_t APP_RefereeCan_ReadLe24(const uint8_t *d) { return (uint32_t)d[0] | ((uint32_t)d[1] << 8U) | ((uint32_t)d[2] << 16U); }
-
-static uint8_t APP_RefereeCan_ProcessStartupArmorThreshold(uint32_t now)
-{
-  uint8_t node;
-  uint8_t data[8] = {0U};
-  uint16_t id;
-
-  if (referee_startup_threshold_active == 0U ||
-      APP_ArmorEnum_IsReady() == 0U || APP_ArmorEnum_ActiveNodeCount() == 0U)
-  {
-    return 0U;
-  }
-
-  if (referee_startup_threshold_pending != 0U)
-  {
-    if ((int32_t)(now - referee_startup_threshold_next_ms) < 0)
-    {
-      return 0U;
-    }
-    if (referee_startup_threshold_attempts >= APP_ARMOR_STARTUP_THRESHOLD_MAX_ATTEMPTS)
-    {
-      referee_startup_threshold_pending = 0U;
-      referee_startup_threshold_done[referee_startup_threshold_node - 1U] = 1U;
-    }
-  }
-
-  if (referee_startup_threshold_pending == 0U)
-  {
-    for (node = 1U; node <= APP_ARMOR_ENUM_NODE_COUNT; node++)
-    {
-      if (APP_ArmorEnum_IsNodeAssigned(node) != 0U &&
-          referee_startup_threshold_done[node - 1U] == 0U)
-      {
-        referee_startup_threshold_node = node;
-        referee_startup_threshold_attempts = 0U;
-        referee_startup_threshold_sequence++;
-        if (referee_startup_threshold_sequence == 0U)
-        {
-          referee_startup_threshold_sequence = 1U;
-        }
-        referee_startup_threshold_pending = 1U;
-        break;
-      }
-    }
-  }
-
-  if (referee_startup_threshold_pending == 0U)
-  {
-    referee_startup_threshold_active = 0U;
-    return 0U;
-  }
-
-  data[0] = APP_ARMOR_PARAM_P04_THR_HIT;
-  data[1] = (uint8_t)APP_ARMOR_STARTUP_HIT_THRESHOLD;
-  data[2] = (uint8_t)(APP_ARMOR_STARTUP_HIT_THRESHOLD >> 8U);
-  data[3] = (uint8_t)(APP_ARMOR_STARTUP_HIT_THRESHOLD >> 16U);
-  data[4] = (uint8_t)(APP_ARMOR_STARTUP_HIT_THRESHOLD >> 24U);
-  data[6] = referee_startup_threshold_sequence;
-  id = APP_ArmorEnum_BusinessId(referee_startup_threshold_node,
-                                APP_ARMOR_OFFSET_PARAM_SET);
-  if (id != 0U && BSP_Can_Send(id, data, sizeof(data)) != 0U)
-  {
-    referee_startup_threshold_attempts++;
-    referee_startup_threshold_next_ms = now + APP_ARMOR_STARTUP_THRESHOLD_RETRY_MS;
-  }
-  else
-  {
-    referee_startup_threshold_attempts++;
-    referee_startup_threshold_next_ms = now + APP_ARMOR_STARTUP_THRESHOLD_TX_RETRY_MS;
-  }
-  return 1U;
-}
 
 static void APP_RefereeCan_SendHitAck(uint8_t node_id, uint8_t sequence)
 {
@@ -265,11 +182,11 @@ static uint8_t APP_RefereeCan_HandleArmorFrame(const BSP_CanFrame_t *frame, uint
   if (frame->standard_id >= APP_ARMOR_BUSINESS_BASE_ID &&
       frame->standard_id < APP_ARMOR_BUSINESS_BASE_ID + APP_ARMOR_ENUM_NODE_COUNT * APP_ARMOR_BUSINESS_STRIDE &&
       !APP_ArmorEnum_IsNodeAssigned((uint8_t)((frame->standard_id - APP_ARMOR_BUSINESS_BASE_ID) / APP_ARMOR_BUSINESS_STRIDE + 1U))) return 0U;
-  if (node >= 1 && frame->dlc == 1U) { m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->reset_cause = frame->data[0]; m->hit_sequence_valid = 0U; m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
+  if (node >= 1 && frame->dlc == 1U) { APP_ArmorThreshold_Invalidate((uint8_t)node); m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->reset_cause = frame->data[0]; m->hit_sequence_valid = 0U; m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
   node = APP_ArmorEnum_NodeFromBusinessId(frame->standard_id, APP_ARMOR_OFFSET_FAULT_STATUS);
   if (node >= 1 && frame->dlc == 2U) { m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->fault_flags = APP_RefereeCan_ReadLe16(frame->data); m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
   node = APP_ArmorEnum_NodeFromBusinessId(frame->standard_id, APP_ARMOR_OFFSET_INIT_DONE);
-  if (node >= 1 && frame->dlc == 0U) { m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->boot_received = 1U; m->hit_sequence_valid = 0U; m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
+  if (node >= 1 && frame->dlc == 0U) { APP_ArmorThreshold_Invalidate((uint8_t)node); m = &referee_can_monitor.armor_nodes[(uint8_t)(node - 1)]; m->boot_received = 1U; m->hit_sequence_valid = 0U; m->online = 1U; m->last_rx_tick = rx_tick; return 1U; }
   node = APP_ArmorEnum_NodeFromBusinessId(frame->standard_id, APP_ARMOR_OFFSET_HIT_EVENT);
   if (node >= 1 && frame->dlc == 8U)
   {
@@ -307,16 +224,7 @@ static uint8_t APP_RefereeCan_HandleArmorFrame(const BSP_CanFrame_t *frame, uint
       referee_armor_threshold_request.status = (frame->data[1] == 0U) ?
           APP_ARMOR_THRESHOLD_OK : APP_ARMOR_THRESHOLD_REJECTED;
     }
-    if (referee_startup_threshold_pending != 0U &&
-        referee_startup_threshold_node == (uint8_t)node &&
-        frame->data[0] == APP_ARMOR_PARAM_P04_THR_HIT &&
-        frame->data[6] == referee_startup_threshold_sequence &&
-        frame->data[1] == 0U &&
-        APP_RefereeCan_ReadLe32(&frame->data[2]) == APP_ARMOR_STARTUP_HIT_THRESHOLD)
-    {
-      referee_startup_threshold_done[node - 1U] = 1U;
-      referee_startup_threshold_pending = 0U;
-    }
+    APP_ArmorThreshold_OnAck((uint8_t)node, frame->data);
     return 1U;
   }
   node = APP_ArmorEnum_NodeFromBusinessId(frame->standard_id, APP_ARMOR_OFFSET_NODE_ID_REPLY);
@@ -367,6 +275,7 @@ static void APP_RefereeCan_HandleFrame(const BSP_CanFrame_t *frame, uint32_t rx_
         APP_RefereeCan_ReadLe16(&frame->data[5]) == armor_enum_diag.nodes[frame->data[1] - 1U].uid_crc16)
     {
       APP_ArmorNodeMonitor_t *m = &referee_can_monitor.armor_nodes[frame->data[1] - 1U];
+      APP_ArmorThreshold_Invalidate(frame->data[1]);
       m->online = 1U;
       m->last_rx_tick = rx_tick;
     }
@@ -398,7 +307,8 @@ static void APP_RefereeCan_HandleFrame(const BSP_CanFrame_t *frame, uint32_t rx_
 
 void APP_RefereeCan_Init(void)
 {
-  referee_can_monitor = (APP_RefereeCanMonitor_t){0}; referee_armor_id_query = (APP_ArmorIdQuery_t){0}; referee_armor_threshold_request = (APP_ArmorThresholdRequest_t){0}; referee_armor_threshold_sequence = 0U; referee_startup_threshold_active = 1U; memset(referee_startup_threshold_done, 0, sizeof(referee_startup_threshold_done)); referee_startup_threshold_pending = 0U; referee_startup_threshold_node = 0U; referee_startup_threshold_sequence = 0U; referee_startup_threshold_attempts = 0U; referee_startup_threshold_next_ms = 0U; referee_gun_heat_sync = (APP_GunHeatSync_t){0}; referee_maintenance_silent = 0U; referee_elapsed_ms = 0U; referee_next_gun_query_ms = APP_REFEREE_CAN_GUN_QUERY_FIRST_MS; referee_last_armor_query_ms = 0U; referee_armor_query_node = 1U;
+  referee_can_monitor = (APP_RefereeCanMonitor_t){0}; referee_armor_id_query = (APP_ArmorIdQuery_t){0}; referee_armor_threshold_request = (APP_ArmorThresholdRequest_t){0}; referee_gun_heat_sync = (APP_GunHeatSync_t){0}; referee_maintenance_silent = 0U; referee_elapsed_ms = 0U; referee_next_gun_query_ms = APP_REFEREE_CAN_GUN_QUERY_FIRST_MS; referee_last_armor_query_ms = 0U; referee_armor_query_node = 1U;
+  APP_ArmorThreshold_Init();
   (void)BSP_Can_Init(); (void)BSP_Time_Register1msCallback(APP_RefereeCan_Tick1ms); APP_ArmorEnum_Init(0U);
 }
 
@@ -421,10 +331,7 @@ void APP_RefereeCan_Task(void)
   {
     referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_TIMEOUT;
   }
-  if (APP_RefereeCan_ProcessStartupArmorThreshold(now) != 0U)
-  {
-    return;
-  }
+  APP_ArmorThreshold_Task(now);
   if ((int32_t)(now - referee_next_gun_query_ms) >= 0)
   {
     referee_next_gun_query_ms += APP_REFEREE_CAN_GUN_QUERY_PERIOD_MS;
@@ -449,6 +356,11 @@ void APP_RefereeCan_Task(void)
 uint8_t APP_RefereeCan_IsMaintenanceSilent(void)
 {
   return referee_maintenance_silent;
+}
+
+void APP_RefereeCan_SetMotion(uint8_t motion)
+{
+  (void)APP_ArmorThreshold_SetMotion(motion, referee_elapsed_ms);
 }
 
 void APP_RefereeCan_RequestGunHeat(uint8_t heat)
@@ -503,8 +415,8 @@ void APP_RefereeCan_GetArmorIdentityQuery(APP_ArmorIdQuery_t *query)
 
 APP_ArmorThresholdStatus_t APP_RefereeCan_RequestArmorHitThreshold(uint8_t node_id, uint32_t threshold)
 {
-  /* Runtime CLI writes remain disabled.  The startup-only default write is
-     handled separately after automatic enumeration completes. */
+  /* Legacy single-value CLI stays disabled; two-profile configuration is
+     owned by the threshold manager and the C9 server command. */
   (void)node_id;
   (void)threshold;
   referee_armor_threshold_request.status = APP_ARMOR_THRESHOLD_REJECTED;

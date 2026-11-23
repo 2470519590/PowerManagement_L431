@@ -1,4 +1,8 @@
-# 电管外设 CAN 通信协议
+# 电管外设 CAN 通信协议（旧主节点架构）
+
+> 本文枪管/装甲板报文用于主控迁移参考；其中“电管轮询、分配、维护比赛”的职责
+> 已从当前 L431 主循环移除。新电管从节点协议见 [电管 CAN 通信协议](电管CAN通信协议.md)。
+> 枪管、装甲板的现有固件报文不因本次 L431 改动而自动改变。
 
 包含枪管协议 v3.5（`SHOOT_cmzy_REV081`）与装甲板协议 v1.3（`Armor_Cmzy26_081`）。
 
@@ -17,7 +21,7 @@
 
 `ENUM_ANNOUNCE` 的 Byte0=`session`、Byte1=`fragment`、Byte2~4=UID 三字节、Byte5~7=token。装甲板收到枚举后延迟 `5 + hash % 100` ms 上报，失败时退避重发。电管收齐单板完整 UID 并校验后立即发分配，不等整组收集结束；分配 ACK 后立刻恢复该槽轮询，收集窗口为 2500 ms。单板分配最多尝试三次，失败不撤销其他槽位。数量不足四块时，轮次结束后等待 5000 ms 再扫描；满四块时停止扫描，节点通信超过 1000 ms 超时后再次启用扫描。新接入板在后续扫描自动加入，无需重启。现有装甲板收到广播会清除 NodeID，因此无法承诺物理通信完全不中断；逐板尽快恢复，健康位不因枚举状态被统一清零，也不延长真实通信超时。
 
-业务 ID：`0x130 + (NodeID - 1) × 0x10 + offset`。offset 为 `0=reset`、`1=fault`、`2=init`、`3=hit`、`4=status query`、`5=status reply`、`6=LED control`、`7=LED ACK`、`8=NodeID query`、`9=NodeID reply`、`10=hit ACK`；Node 1 为 `0x130~0x13A`，Node 4 为 `0x160~0x16A`。每 25 ms 查询下一个有效槽，跳过空槽；单板查询周期为 N×25 ms。`ARMOR=LIST` 首行返回本轮候选数 CANDIDATES、有效分配槽数 ASSIGNED、通信在线数 ONLINE 和轮次是否结束 READY；READY=0 不表示已有槽不可用。候选数可包含不完整分片，ONLINE 不等同于比赛受击可用数。
+业务 ID：`0x130 + (NodeID - 1) × 0x10 + offset`。offset 为 `0=reset`、`1=fault`、`2=init`、`3=hit`、`4=status query`、`5=status reply`、`6=LED control`、`7=LED ACK`、`8=NodeID query`、`9=NodeID reply`、`10=hit ACK`；Node 1 为 `0x130~0x13A`，Node 4 为 `0x160~0x16A`。旧 L431 主控实现每 25 ms 查询下一个有效槽；当前比赛由 ESP32 主控，[每块装甲板独立按 100 ms（10 Hz）查询](../../ESP32_INT_DET/docs/总体通信协议.md)。`ARMOR=LIST` 首行返回本轮候选数 CANDIDATES、有效分配槽数 ASSIGNED、通信在线数 ONLINE 和轮次是否结束 READY；READY=0 不表示已有槽不可用。候选数可包含不完整分片，ONLINE 不等同于比赛受击可用数。
 
 ## 历史固定 ID 协议（不再生效）
 
@@ -126,7 +130,7 @@ L431 对新 sequence 扣一次血并通过同一 NodeID 的 `offset=10`、`DLC=1
 
 `0x230`：Byte0~3 为累计有效射击次数，Byte4~5 为本次速度（`uint16 = round(m/s × 10)`，分辨率 0.1 m/s；`0xFFFF` 表示无效），Byte6 为 `barrel_mask` 低 5 位，Byte7 为本次射击后的热量（0~200）。后端先触发、前端后触发，且速度在 0~50 m/s 时确认有效射击。
 
-`0x231` 接受 DLC=0，或 DLC=8 且全部为 0。电管当前每 100 ms 发送一次 `0x231`，并与装甲板 25 ms 轮询错开。枪管在主循环发送 `0x232`，不在 CAN 接收中断内抢占邮箱。`0x232` 的 Byte0~3 为累计次数，Byte4~5 为最近速度（`uint16 = round(m/s × 10)`，分辨率 0.1 m/s；`0xFFFF` 表示无效），Byte6 为 `barrel_mask`，Byte7 为当前热量。
+`0x231` 接受 DLC=0，或 DLC=8 且全部为 0。当前比赛由 ESP32 每 100 ms 查询枪管；L431 正式主循环不发送该查询。枪管在主循环发送 `0x232`，不在 CAN 接收中断内抢占邮箱。`0x232` 的 Byte0~3 为累计次数，Byte4~5 为最近速度（`uint16 = round(m/s × 10)`，分辨率 0.1 m/s；`0xFFFF` 表示无效），Byte6 为 `barrel_mask`，Byte7 为当前热量。
 
 上电/复位后热量为 0；每次有效射击加 10，最大钳位为 200；每满 1 秒自动减 10，最低为 0。比赛开始时，电管会通过 `0x233` 命令 `0x03` 请求枪管清零热量，并持续重试直到收到匹配的 `0x234` ACK。
 

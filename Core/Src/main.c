@@ -23,13 +23,12 @@
 #include "usart.h"
 #include "gpio.h"
 #include "app_power.h"
-#include "app_protocol.h"
-#include "app_referee_can.h"
-#include "app_match.h"
 #include "bsp_watchdog.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_power_link.h"
+#include "power_can.h"
 
 /* USER CODE END Includes */
 
@@ -76,15 +75,13 @@ int main(void)
   MX_GPIO_Init();
   MX_CAN1_Init();
   MX_LPUART1_UART_Init();
-  MX_USART2_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
 
   (void)BSP_Watchdog_Init();
   APP_Power_Init(BSP_Watchdog_WasReset());
-  APP_Protocol_Init();
-  APP_RefereeCan_Init();
-  APP_Match_Init();
+  APP_PowerCan_Init();
+  APP_PowerLink_Init();
 
   /* USER CODE END 2 */
 
@@ -94,9 +91,8 @@ int main(void)
   {
     /* USER CODE END WHILE */
     APP_Power_Process();
-    APP_Protocol_Task();
-    APP_RefereeCan_Task();
-    APP_Match_Task();
+    APP_PowerCan_Task();
+    APP_PowerLink_Task();
     BSP_Watchdog_Feed();
 
     /* USER CODE BEGIN 3 */
@@ -123,13 +119,11 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_MSI;
-  RCC_OscInitStruct.MSIState = RCC_MSI_ON;
-  RCC_OscInitStruct.MSICalibrationValue = 0;
-  RCC_OscInitStruct.MSIClockRange = RCC_MSIRANGE_6;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_MSI;
-  RCC_OscInitStruct.PLL.PLLM = 1;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  RCC_OscInitStruct.PLL.PLLM = 3;
   RCC_OscInitStruct.PLL.PLLN = 16;
   RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV7;
   RCC_OscInitStruct.PLL.PLLQ = RCC_PLLQ_DIV2;

@@ -19,6 +19,7 @@ typedef struct
   uint32_t cut_remaining_ms;
   uint32_t overcurrent_elapsed_ms;
   uint8_t saturation_risk;
+  int32_t energy_remainder;
 } PowerChannelRuntime_t;
 
 static PowerChannelRuntime_t power_runtime[POWER_CHANNEL_COUNT];
@@ -30,6 +31,7 @@ static uint8_t power_pair_started;
 static uint8_t power_report_valid;
 static uint32_t power_report_sequence;
 static PowerReportSnapshot_t power_report_snapshot;
+static uint8_t emergency_mode;
 
 static void APP_Power_Tick1ms(void);
 static void APP_Power_OnSample(BSP_AdcChannel_t channel, uint16_t raw);
@@ -38,13 +40,11 @@ static void APP_Power_SetState(PowerChannel_t channel, PowerSwitchState_t state)
 {
   if (channel == POWER_CHANNEL_CHASSIS)
   {
-    if (state == POWER_SWITCH_ON) BSP_Power_AmmoOn();
-    else BSP_Power_AmmoOff();
+    BSP_Power_ChassisSet(state == POWER_SWITCH_ON);
   }
   else
   {
-    if (state == POWER_SWITCH_ON) BSP_Power_GimbalOn();
-    else BSP_Power_GimbalOff();
+    BSP_Power_OtherSet(state == POWER_SWITCH_ON);
   }
   power_monitor.channel[channel].switch_state = state;
 }
@@ -52,13 +52,14 @@ static void APP_Power_SetState(PowerChannel_t channel, PowerSwitchState_t state)
 static uint8_t APP_Power_CanTurnOn(PowerChannel_t channel)
 {
   const volatile PowerChannelState_t *state = &power_monitor.channel[channel];
-  return power_monitor.sampling_enabled && !power_monitor.adc_fault_active &&
-         !state->power_cut_active && !state->overcurrent_active;
+  return emergency_mode || (power_monitor.sampling_enabled && !power_monitor.adc_fault_active &&
+         !state->power_cut_active && !state->overcurrent_active);
 }
 
-static uint8_t APP_Power_RequestState(PowerChannel_t channel, PowerSwitchState_t state)
+uint8_t APP_Power_SetOutputState(PowerChannel_t channel, PowerSwitchState_t state)
 {
   uint32_t primask;
+  if ((uint32_t)channel >= POWER_CHANNEL_COUNT) return 0U;
   if (state != POWER_SWITCH_ON && state != POWER_SWITCH_OFF) return 0U;
   /* Protection validation and MOS write must not be interrupted by a trip. */
   primask = BSP_Critical_Enter();
@@ -73,6 +74,20 @@ static uint8_t APP_Power_RequestState(PowerChannel_t channel, PowerSwitchState_t
   return 1U;
 }
 
+uint8_t APP_Power_SetOutputs(uint8_t mask, uint8_t values)
+{
+  uint32_t primask = BSP_Critical_Enter();
+  uint8_t accepted = 1U;
+  /* 关断始终执行；一路无法开启不阻止另一路完成，也不清除原保护。 */
+  for (uint8_t i = 0U; i < POWER_CHANNEL_COUNT; ++i) {
+    if (!(mask & (1U << i))) continue;
+    if (!APP_Power_SetOutputState((PowerChannel_t)i,
+          (values & (1U << i)) ? POWER_SWITCH_ON : POWER_SWITCH_OFF)) accepted = 0U;
+  }
+  BSP_Critical_Exit(primask);
+  return accepted;
+}
+
 static void APP_Power_AdcFault(void)
 {
   power_monitor.adc_fault_active = 1U;
@@ -80,7 +95,7 @@ static void APP_Power_AdcFault(void)
   for (uint8_t i = 0U; i < POWER_CHANNEL_COUNT; i++)
   {
     power_monitor.channel[i].last_fault = POWER_FAULT_ADC;
-    APP_Power_SetState((PowerChannel_t)i, POWER_SWITCH_OFF);
+    if (!emergency_mode) APP_Power_SetState((PowerChannel_t)i, POWER_SWITCH_OFF);
   }
 }
 
@@ -108,10 +123,10 @@ void APP_Power_Process(void)
       switch (command)
       {
         case POWER_DEBUG_OFF:
-          power_debug[i].accepted = APP_Power_RequestState((PowerChannel_t)i, POWER_SWITCH_OFF);
+          power_debug[i].accepted = APP_Power_SetOutputState((PowerChannel_t)i, POWER_SWITCH_OFF);
           break;
         case POWER_DEBUG_ON:
-          power_debug[i].accepted = APP_Power_RequestState((PowerChannel_t)i, POWER_SWITCH_ON);
+          power_debug[i].accepted = APP_Power_SetOutputState((PowerChannel_t)i, POWER_SWITCH_ON);
           break;
         case POWER_DEBUG_CLEAR_OVERCURRENT:
           power_debug[i].accepted = APP_Power_ClearOvercurrent((PowerChannel_t)i);
@@ -129,15 +144,24 @@ void APP_Power_Init(uint8_t watchdog_reset_detected)
 {
   uint32_t primask = BSP_Critical_Enter();
   BSP_Power_Init();
+  emergency_mode = 0U;
   power_monitor = (PowerMonitorState_t){0};
   for (uint8_t i = 0U; i < POWER_CHANNEL_COUNT; i++)
   {
     power_runtime[i] = (PowerChannelRuntime_t){0};
     power_debug[i] = (PowerDebugChannel_t){0};
     power_monitor.channel[i].requested_state = POWER_SWITCH_OFF;
-    power_monitor.channel[i].current_limit_ma = APP_POWER_CURRENT_LIMIT_MA;
-    power_monitor.channel[i].power_limit_w = APP_POWER_LIMIT_W;
-    power_monitor.channel[i].buffer_deci_j = APP_POWER_BUFFER_MAX_DECI_J;
+    volatile PowerChannelState_t *s = &power_monitor.channel[i];
+    s->current_limit_ma = i == POWER_CHANNEL_CHASSIS ? APP_POWER_CURRENT_LIMIT_MA : APP_POWER_OTHER_CURRENT_LIMIT_MA;
+    if (i == POWER_CHANNEL_CHASSIS) {
+      s->power_limit_w = APP_POWER_LIMIT_W;
+      s->power_limit_mw = APP_POWER_LIMIT_W * 1000U;
+      s->buffer_max_mj = s->power_limit_mw * APP_POWER_BUFFER_SECONDS;
+      s->buffer_mj = s->buffer_max_mj;
+      s->buffer_max_deci_j = (uint16_t)(s->buffer_max_mj / 100U);
+      s->buffer_deci_j = s->buffer_max_deci_j;
+      s->power_control_enabled = APP_POWER_LIMIT_ENABLE && APP_POWER_BUFFER_ENABLE;
+    }
     APP_Power_SetState((PowerChannel_t)i, POWER_SWITCH_OFF);
   }
   power_sample_elapsed_ms = 0U;
@@ -180,6 +204,9 @@ static void APP_Power_Tick1ms(void)
     if (runtime->cut_remaining_ms && --runtime->cut_remaining_ms == 0U)
     {
       power_monitor.channel[i].power_cut_active = 0U;
+      power_monitor.channel[i].buffer_mj = power_monitor.channel[i].buffer_max_mj / 4U;
+      power_monitor.channel[i].buffer_deci_j = (uint16_t)(power_monitor.channel[i].buffer_mj / 100U);
+      runtime->energy_remainder = 0;
       if (power_monitor.channel[i].requested_state == POWER_SWITCH_ON &&
           APP_Power_CanTurnOn((PowerChannel_t)i)) APP_Power_SetState((PowerChannel_t)i, POWER_SWITCH_ON);
     }
@@ -233,28 +260,30 @@ static void APP_Power_Settle(PowerChannel_t channel)
   runtime->samples = 0U;
   runtime->saturation_risk = 0U;
   state->power_limit_exceeded = 0U;
-#if APP_POWER_LIMIT_ENABLE && APP_POWER_BUFFER_ENABLE
-  if (state->power_avg_w > state->power_limit_w)
+  if (!emergency_mode && state->power_control_enabled && !state->power_cut_active)
   {
-    uint32_t energy = (state->power_avg_w - state->power_limit_w) * APP_POWER_SETTLEMENT_PERIOD_MS / 100U;
-    state->power_limit_exceeded = 1U;
-    state->buffer_deci_j = energy >= state->buffer_deci_j ? 0U : (uint16_t)(state->buffer_deci_j - energy);
+    uint32_t measured_mw = (uint32_t)((uint64_t)state->current_avg_ma * APP_POWER_BUS_VOLTAGE_MV / 1000U);
+    state->power_limit_exceeded = measured_mw > state->power_limit_mw;
+    /* PDF 显式公式：E[n]=min(Emax,E[n-1]+0.8*dt*(Plimit-Pactual))。
+       mW * ms / 1000 = mJ；保留除法余数，避免小功率差长期丢失。 */
+    int64_t numerator = ((int64_t)state->power_limit_mw - measured_mw) *
+                        APP_POWER_SETTLEMENT_PERIOD_MS * 8 + runtime->energy_remainder;
+    int64_t energy = (int64_t)state->buffer_mj + numerator / 10000;
+    runtime->energy_remainder = (int32_t)(numerator % 10000);
+    if (energy <= 0) { state->buffer_mj = 0U; runtime->energy_remainder = 0; }
+    else if (energy >= state->buffer_max_mj) {
+      state->buffer_mj = state->buffer_max_mj; runtime->energy_remainder = 0;
+    } else state->buffer_mj = (uint32_t)energy;
+    state->buffer_deci_j = (uint16_t)(state->buffer_mj / 100U);
+    if (!state->buffer_mj && state->power_limit_exceeded && state->switch_state == POWER_SWITCH_ON) {
+      state->power_cut_active = 1U;
+      state->power_cut_count++;
+      state->last_fault = POWER_FAULT_POWER_CUT;
+      runtime->cut_remaining_ms = APP_POWER_CUT_DURATION_MS;
+      APP_Power_SetState(channel, POWER_SWITCH_OFF);
+      APP_Power_OverLimitCallback();
+    }
   }
-  else
-  {
-    uint32_t energy = state->buffer_deci_j + (state->power_limit_w - state->power_avg_w) * APP_POWER_SETTLEMENT_PERIOD_MS / 100U;
-    state->buffer_deci_j = energy > APP_POWER_BUFFER_MAX_DECI_J ? APP_POWER_BUFFER_MAX_DECI_J : (uint16_t)energy;
-  }
-  if (!state->buffer_deci_j && state->power_limit_exceeded && !state->power_cut_active && state->switch_state == POWER_SWITCH_ON)
-  {
-    state->power_cut_active = 1U;
-    state->power_cut_count++;
-    state->last_fault = POWER_FAULT_POWER_CUT;
-    runtime->cut_remaining_ms = APP_POWER_CUT_DURATION_MS;
-    APP_Power_SetState(channel, POWER_SWITCH_OFF);
-    APP_Power_OverLimitCallback();
-  }
-#endif
 }
 
 /* Legacy field names are confined to the wire-protocol adapter. */
@@ -314,7 +343,7 @@ static void APP_Power_OnSample(BSP_AdcChannel_t adc_channel, uint16_t raw)
   state->adc_raw = raw;
   state->current_ma = BSP_INA180_AdcRawToMilliamp(raw, APP_POWER_ADC_REFERENCE_MV);
   state->power_w = BSP_INA180_CurrentMilliampToWatt(state->current_ma, APP_POWER_BUS_VOLTAGE_MV);
-  if (state->current_limit_ma && state->current_ma >= state->current_limit_ma && !state->overcurrent_active)
+  if (!emergency_mode && state->current_limit_ma && state->current_ma >= state->current_limit_ma && !state->overcurrent_active)
   {
     runtime->overcurrent_elapsed_ms += APP_POWER_ADC_SAMPLE_PERIOD_MS;
     if (runtime->overcurrent_elapsed_ms >= APP_POWER_OVERCURRENT_DURATION_MS)
@@ -359,6 +388,13 @@ uint8_t APP_Power_GetLatestReportSnapshot(PowerReportSnapshot_t *snapshot, uint3
   *sequence = power_report_sequence;
   BSP_Critical_Exit(primask);
   return 1U;
+}
+
+void APP_Power_GetStateSnapshot(PowerMonitorState_t *snapshot)
+{
+  uint32_t mask = BSP_Critical_Enter();
+  *snapshot = power_monitor;
+  BSP_Critical_Exit(mask);
 }
 
 void APP_Power_GetRawSnapshot(PowerRawSnapshot_t *snapshot)
@@ -418,9 +454,12 @@ static uint8_t APP_Power_SetCurrentLimit(PowerChannel_t channel, uint32_t limit_
 static uint8_t APP_Power_SetPowerLimit(PowerChannel_t channel, uint16_t limit_w)
 {
   uint32_t primask;
-  if (!limit_w || limit_w > APP_POWER_APPLICATION_LIMIT_MAX_W) return 0U;
+  uint16_t maximum = channel == POWER_CHANNEL_CHASSIS ? APP_POWER_CHASSIS_LIMIT_MAX_W :
+                                                        APP_POWER_APPLICATION_LIMIT_MAX_W;
+  if (!limit_w || limit_w > maximum) return 0U;
   primask = BSP_Critical_Enter();
   power_monitor.channel[channel].power_limit_w = limit_w;
+  power_monitor.channel[channel].power_limit_mw = (uint32_t)limit_w * 1000U;
   BSP_Critical_Exit(primask);
   return 1U;
 }
@@ -428,16 +467,36 @@ static uint8_t APP_Power_SetPowerLimit(PowerChannel_t channel, uint16_t limit_w)
 static uint8_t APP_Power_SetBuffer(PowerChannel_t channel, uint16_t energy_deci_j)
 {
   uint32_t primask;
-  if (energy_deci_j > APP_POWER_BUFFER_MAX_DECI_J) return 0U;
   primask = BSP_Critical_Enter();
+  if (energy_deci_j > power_monitor.channel[channel].buffer_max_deci_j) {
+    BSP_Critical_Exit(primask);
+    return 0U;
+  }
   power_monitor.channel[channel].buffer_deci_j = energy_deci_j;
+  power_monitor.channel[channel].buffer_mj = (uint32_t)energy_deci_j * 100U;
+  power_runtime[channel].energy_remainder = 0;
   BSP_Critical_Exit(primask);
   return 1U;
 }
 
 uint8_t APP_Power_SetApplicationPowerLimit(uint16_t limit_w)
 {
-  return APP_Power_SetPowerLimit(POWER_CHANNEL_CHASSIS, limit_w);
+  return APP_Power_SetChassisPowerLimitMilliwatt((uint32_t)limit_w * 1000U);
+}
+uint8_t APP_Power_SetChassisPowerLimitMilliwatt(uint32_t limit_mw)
+{
+  if (!limit_mw || limit_mw > APP_POWER_CHASSIS_LIMIT_MAX_W * 1000U) return 0U;
+  uint32_t mask = BSP_Critical_Enter();
+  volatile PowerChannelState_t *s = &power_monitor.channel[POWER_CHANNEL_CHASSIS];
+  s->power_limit_mw = limit_mw;
+  s->power_limit_w = (uint16_t)(limit_mw / 1000U);
+  s->buffer_max_mj = limit_mw * APP_POWER_BUFFER_SECONDS;
+  s->buffer_max_deci_j = (uint16_t)(s->buffer_max_mj / 100U);
+  if (s->buffer_mj > s->buffer_max_mj) s->buffer_mj = s->buffer_max_mj;
+  s->buffer_deci_j = (uint16_t)(s->buffer_mj / 100U);
+  power_runtime[POWER_CHANNEL_CHASSIS].energy_remainder = 0;
+  BSP_Critical_Exit(mask);
+  return 1U;
 }
 uint8_t APP_Power_SetGimbalPowerLimit(uint16_t limit_w)
 {
@@ -461,11 +520,11 @@ uint8_t APP_Power_SetGimbalCurrentLimit(uint32_t limit_ma)
 }
 uint8_t APP_Power_ForceChassisState(PowerSwitchState_t state)
 {
-  return APP_Power_RequestState(POWER_CHANNEL_CHASSIS, state);
+  return APP_Power_SetOutputState(POWER_CHANNEL_CHASSIS, state);
 }
 uint8_t APP_Power_ForceReservedState(PowerSwitchState_t state)
 {
-  return APP_Power_RequestState(POWER_CHANNEL_GIMBAL, state);
+  return APP_Power_SetOutputState(POWER_CHANNEL_OTHER, state);
 }
 uint8_t APP_Power_RequestChassisOn(void)
 {
@@ -476,6 +535,52 @@ uint8_t APP_Power_RequestReservedOn(void)
   return APP_Power_ForceReservedState(POWER_SWITCH_ON);
 }
 
+uint8_t APP_Power_ClearChannelOvercurrent(PowerChannel_t channel)
+{
+  if ((uint32_t)channel >= POWER_CHANNEL_COUNT) return 0U;
+  uint32_t mask = BSP_Critical_Enter();
+  uint8_t accepted = APP_Power_ClearOvercurrent(channel);
+  BSP_Critical_Exit(mask);
+  return accepted;
+}
+
+uint8_t APP_Power_SetControlEnabled(PowerChannel_t channel, uint8_t enabled)
+{
+  if ((uint32_t)channel >= POWER_CHANNEL_COUNT || enabled > 1U) return 0U;
+  /* 非底盘只做过流保护，不允许功率/缓冲断电。 */
+  if (channel == POWER_CHANNEL_OTHER && enabled) return 0U;
+  uint32_t mask = BSP_Critical_Enter();
+  power_monitor.channel[channel].power_control_enabled = enabled;
+  if (!enabled) power_monitor.channel[channel].power_limit_exceeded = 0U;
+  BSP_Critical_Exit(mask);
+  return 1U;
+}
+
 __attribute__((weak)) void APP_Power_OverLimitCallback(void)
 {
+}
+
+uint8_t APP_Power_GetEmergency(void) { return emergency_mode; }
+uint8_t APP_Power_SetEmergency(uint8_t enabled)
+{
+  if (enabled > 1U) return 0U;
+  uint32_t key = BSP_Critical_Enter();
+  if (enabled != emergency_mode) {
+    emergency_mode = enabled;
+    if (enabled) {
+      for (uint8_t i=0; i<POWER_CHANNEL_COUNT; i++) {
+        power_monitor.channel[i].overcurrent_active = 0U;
+        power_monitor.channel[i].power_cut_active = 0U;
+        power_monitor.channel[i].power_limit_exceeded = 0U;
+        power_runtime[i].overcurrent_elapsed_ms = 0U;
+        power_runtime[i].cut_remaining_ms = 0U;
+      }
+      /* 不开MOS、不补能量、不清ADC故障/历史计数；主控另发输出意图。 */
+    } else if (power_monitor.adc_fault_active) {
+      for (uint8_t i=0; i<POWER_CHANNEL_COUNT; i++)
+        APP_Power_SetState((PowerChannel_t)i, POWER_SWITCH_OFF);
+    }
+  }
+  BSP_Critical_Exit(key);
+  return 1U;
 }

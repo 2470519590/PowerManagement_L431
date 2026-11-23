@@ -1,0 +1,60 @@
+{
+  "version": 2,
+  "services": 14497,
+  "service_max": 36204,
+  "generation_max": 31047,
+  "commit_max": 4684,
+  "anomalies": 0,
+  "saved": 0,
+  "edge_polls": 0,
+  "edges": 0,
+  "short_intervals": 0,
+  "long_intervals": 0,
+  "poll_gap_max": 0,
+  "interval_min": 4294967295,
+  "interval_max": 0,
+  "short_saved": 0,
+  "service_events": [],
+  "short_edges": [],
+  "finished": 1,
+  "started_ms": 5000,
+  "ended_ms": 65000,
+  "before": {
+    "frames": 151,
+    "queue_full": 0,
+    "dma_blocks": 1172,
+    "dma_errors": 0,
+    "refill_late": 1,
+    "timer_hz": 32000000,
+    "discontinuities": 1
+  },
+  "after": {
+    "frames": 2011,
+    "queue_full": 0,
+    "dma_blocks": 15669,
+    "dma_errors": 0,
+    "refill_late": 1,
+    "timer_hz": 32000000,
+    "discontinuities": 1
+  },
+  "generated": 3711232,
+  "period_min": 532,
+  "period_max": 535,
+  "delta": {
+    "frames": 1860,
+    "queue_full": 0,
+    "dma_blocks": 14497,
+    "dma_errors": 0,
+    "refill_late": 0,
+    "timer_hz": 0,
+    "discontinuities": 0
+  },
+  "microseconds_at_32MHz": {
+    "service_max": 1131.375,
+    "generation_max": 970.21875,
+    "commit_max": 146.375,
+    "poll_gap_max": null,
+    "interval_min": null,
+    "interval_max": null
+  }
+}

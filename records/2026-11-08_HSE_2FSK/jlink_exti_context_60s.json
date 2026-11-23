@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "finished": 1,
+  "started_ms": 5000,
+  "ended_ms": 65000,
+  "irqs": 1812064,
+  "blackout_epoch": 17315,
+  "adjacent_visible": 1783063,
+  "crossed_blackout": 29000,
+  "short_visible": 1,
+  "long_visible": 0,
+  "interval_min": 566,
+  "interval_max": 1084,
+  "latency_cnt_max": 527,
+  "saved": 1,
+  "events": [
+    {
+      "cycle": 733725277,
+      "interval": 566,
+      "cnt": 44,
+      "arr": 531,
+      "gpio": 65,
+      "blackout_epoch": 6547,
+      "dma_isr": 458752,
+      "remaining": 444
+    }
+  ],
+  "contexts": [
+    [
+      {
+        "cycle": 733717819,
+        "interval": 1069,
+        "cnt": 44,
+        "epoch": 6546
+      },
+      {
+        "cycle": 733718888,
+        "interval": 1069,
+        "cnt": 44,
+        "epoch": 6546
+      },
+      {
+        "cycle": 733724711,
+        "interval": 5823,
+        "cnt": 11,
+        "epoch": 6547
+      },
+      {
+        "cycle": 733725277,
+        "interval": 566,
+        "cnt": 44,
+        "epoch": 6547
+      }
+    ]
+  ],
+  "visible_interval_us": [
+    17.6875,
+    33.875
+  ],
+  "interval_accounting_ok": true,
+  "visible_fraction": 0.9839961414145093,
+  "duration_ms": 60000,
+  "note": "All IRQs counted. Adjacent-visible samples exclude crossings of the driver IRQ-masked section or CNT>100 ISR latency indications on either endpoint. These are diagnostic classifications only; not every physical edge is observed, and no receiver/output filtering is applied."
+}

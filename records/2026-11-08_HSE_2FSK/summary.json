@@ -1,0 +1,390 @@
+{
+  "elapsed_seconds": 600.000005,
+  "samples": 601,
+  "intervals": 600,
+  "frames": 18600,
+  "edges": 18001195,
+  "frame_rate": 30.99999974166667,
+  "command_counts": [
+    600,
+    6000,
+    6000,
+    6000
+  ],
+  "errors": {
+    "missing_mod256": 0,
+    "duplicate": 0,
+    "crc8": 0,
+    "crc16": 0,
+    "format": 0,
+    "uart_stop": 0,
+    "period_bad": 1,
+    "ring_drop": 0,
+    "payload_errors": 0
+  },
+  "baseline_errors": {
+    "missing_mod256": 0,
+    "duplicate": 0,
+    "crc8": 0,
+    "crc16": 0,
+    "format": 0,
+    "uart_stop": 1,
+    "period_bad": 0,
+    "ring_drop": 0,
+    "payload_errors": 0
+  },
+  "final_errors": {
+    "missing_mod256": 0,
+    "duplicate": 0,
+    "crc8": 0,
+    "crc16": 0,
+    "format": 0,
+    "uart_stop": 1,
+    "period_bad": 1,
+    "ring_drop": 0,
+    "payload_errors": 0
+  },
+  "histogram_count": 18001193,
+  "histogram_outside": 2,
+  "period_min_ticks": 2652,
+  "period_max_ticks": 2681,
+  "mixed_period_mean_ticks": 2666.4896758787045,
+  "interval_min_seconds": 0.9999900000000252,
+  "interval_max_seconds": 1.0000099999999748,
+  "raw_sha256": "b5b4d64c1d1e7474015292b5977171826f84c1338ddf6c96046f3f8171efecc3",
+  "device_final_period_min_ticks": 617,
+  "device_final_period_max_ticks": 2681,
+  "period_events": [
+    {
+      "elapsed_seconds": 234.000003,
+      "outside_delta": 2,
+      "period_bad_delta": 1
+    }
+  ],
+  "mixed_period_quantiles_ticks": {
+    "0.01": 2658,
+    "0.5": 2665,
+    "0.99": 2675
+  },
+  "command_window_min": [
+    1,
+    10,
+    10,
+    9
+  ],
+  "command_window_max": [
+    1,
+    10,
+    10,
+    11
+  ],
+  "non_nominal_command_windows": [
+    {
+      "elapsed_seconds": 521.000015,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 522.000005,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 534.000011,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 535.000005,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 539.000015,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 540.000005,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 544.000013,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 545.000005,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 552.000012,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 553.000009,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 557.000013,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 558.000008,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 562.00001,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 563.000004,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 567.000014,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 568.000004,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 570.000016,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 571.000006,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 575.000016,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 576.000009,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 580.000015,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 581.000009,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 583.000011,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 584.000007,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 585.000014,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 586.000007,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 588.000014,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 589.000006,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 590.000014,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 591.000004,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 593.000014,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 594.000009,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    },
+    {
+      "elapsed_seconds": 598.000013,
+      "commands": [
+        1,
+        10,
+        10,
+        11
+      ]
+    },
+    {
+      "elapsed_seconds": 599.000009,
+      "commands": [
+        1,
+        10,
+        10,
+        9
+      ]
+    }
+  ],
+  "passed": false
+}

@@ -1,6 +1,7 @@
 #include "app_match.h"
 #include "app_power.h"
 #include "app_referee_can.h"
+#include "app_armor_threshold.h"
 #include "bsp_uart2.h"
 #include <string.h>
 
@@ -294,7 +295,15 @@ static void Match_HandleCommand(const uint8_t *frame, uint8_t length, uint32_t n
     if (length != 9U || profile > 2U) result = MATCH_RESULT_DENIED;
     else APP_RefereeCan_RequestGunNetworkProfile((uint8_t)profile);
   }
+  else if (command == 0xC9U && length == 13U)
+    result = APP_ArmorThreshold_Configure(frame[6], frame[7], Match_ReadLe32(&frame[8]));
   else result = MATCH_RESULT_FAILED;
+  /* A transient Flash failure must remain retryable with the same tx. */
+  if (command == 0xC9U && result == MATCH_RESULT_FAILED)
+  {
+    Match_SendAck(command, transaction_id, result);
+    return;
+  }
   match_transactions[match_transaction_next].command = command;
   match_transactions[match_transaction_next].transaction_id = transaction_id;
   match_transactions[match_transaction_next].result = result;
@@ -328,6 +337,8 @@ static void Match_ParseRx(uint32_t now)
       else if (match_rx[0] == MATCH_CMD_HP0 && match_rx[1] == MATCH_CMD_HP1) expected = 9U;
       else if ((match_rx[0] == MATCH_CMD_REVIVE0 && match_rx[1] == MATCH_CMD_REVIVE1) ||
                (match_rx[0] == MATCH_CMD_NETWORK0 && match_rx[1] == MATCH_CMD_NETWORK1)) expected = 9U;
+      else if (match_rx[0] == 0xC9U && match_rx[1] == 0x9CU) expected = 13U;
+      else if (match_rx[0] == 0xCAU && match_rx[1] == 0xACU) expected = 5U;
       else if (match_rx[0] == MATCH_CMD_YELLOW0 && match_rx[1] == MATCH_CMD_YELLOW1) expected = 7U;
       else if ((match_rx[0] == MATCH_CMD_POWER_OFF0 && match_rx[1] == MATCH_CMD_POWER_OFF1) ||
                (match_rx[0] == MATCH_CMD_POWER_ON0 && match_rx[1] == MATCH_CMD_POWER_ON1)) expected = 7U;
@@ -339,6 +350,7 @@ static void Match_ParseRx(uint32_t now)
       if (Match_Crc8(match_rx, (uint8_t)(expected - 1U)) == match_rx[expected - 1U])
       {
         if (expected == 4U) Match_HandleEventAck(match_rx);
+        else if (match_rx[0] == 0xCAU) APP_RefereeCan_SetMotion(match_rx[2]);
         else Match_HandleCommand(match_rx, expected, now);
       }
       memmove(match_rx, &match_rx[expected], (size_t)(match_rx_length - expected)); match_rx_length = (uint8_t)(match_rx_length - expected);
@@ -449,6 +461,18 @@ static void Match_SendStatus(uint32_t now)
   }
   frame[10] = device_online;
   frame[11] = Match_Crc8(frame, 11U); (void)BSP_Uart2_Send(frame, sizeof(frame));
+  /* One slot per status tick; all eight saved values recover after either
+     peer resets without replaying configuration writes. */
+  static uint8_t threshold_slot;
+  uint8_t telemetry[21] = {0xA6U, 0x6AU, match_status_sequence,
+    (uint8_t)armor_threshold_monitor.motion, armor_threshold_monitor.applied_mask,
+    armor_threshold_monitor.failed_mask, armor_threshold_monitor.storage_status,
+    (uint8_t)(threshold_slot + 1U)};
+  memcpy(&telemetry[8], armor_threshold_monitor.values[threshold_slot], 8U);
+  memcpy(&telemetry[16], &armor_threshold_monitor.applied[threshold_slot], 4U);
+  telemetry[20] = Match_Crc8(telemetry, 20U);
+  (void)BSP_Uart2_Send(telemetry, sizeof(telemetry));
+  threshold_slot = (uint8_t)((threshold_slot + 1U) % 4U);
 }
 
 void APP_Match_Init(void)
@@ -495,6 +519,12 @@ uint8_t APP_Match_GetShootPermission(uint8_t *enabled, uint32_t *sequence)
   *enabled = match_shoot_enabled;
   *sequence = match_shoot_permission_sequence;
   return 1U;
+}
+
+uint8_t APP_Match_GetRobotState(void)
+{
+  if (match_started == 0U) return 0U;
+  return (match_alive != 0U && match_forfeited == 0U) ? 1U : 2U;
 }
 
 void APP_Match_Task(void)

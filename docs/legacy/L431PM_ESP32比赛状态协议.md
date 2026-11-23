@@ -1,4 +1,33 @@
-# L431PM 与 ESP32-S3 比赛状态协议
+# L431PM 与 ESP32-S3 比赛状态协议（历史 UART 版本）
+
+> L431 已改为 CAN 从节点，当前固件不初始化/运行本文 USART2 比赛协议。
+> 新接口以 [电管 CAN 通信协议](../电管CAN通信协议.md) 为准。
+> 下文保留旧主节点架构用于迁移参考，不作为当前 L431 行为依据。
+
+## ESP32 独立上报约定
+
+ESP32 的 Wi-Fi/UDP 注册与周期上报不依赖本 USART2 链路。
+ESP32 取得 IP 后立即以物理 MAC 注册，之后每 2 秒注册；取得非零机器人 ID 后，
+即使 L431 未连接或掉线，也每 100 ms 上报状态快照和外设健康。
+没有 L431 数据时不能把 ESP32 本体判为离线；快照可能为初始零值或最后缓存值，
+来源可用性通过健康位判断。服务器立即查询也不以收到 L431 状态为前提。
+
+本次不改变下面的 UART 字节布局，L431 无需为解除网络依赖而重新烧录。
+ESP32 目前仍通过此链路获取 CAN 外设业务，尚未实现直接 CAN 主控；迁移后需另行
+调整 CAN 业务所有权和双方数据职责。详细规则见
+[ESP32 独立上报与 L431 链路](../../../ESP32_INT_DET/docs/ESP32独立上报与L431链路.md)。
+
+## 动静阈值升级
+
+新增 ESP32 动静通知 `CA AC`、阈值配置 `C9 9C`/回执 `D9 9D`、
+阈值快照 `A6 6A`，UDP 对应 `0x0E/0x8A/0x0F`。左摇杆、LB、RB
+触发运动，释放 300 ms 后静止；未知采用运动阈值。四块板各两档参数
+保存在 L431 Flash，使用既有 CAN P04 `0x04` 异步下发、校验 ACK 和重试。
+不修改装甲板固件或 CAN-Bootloader。原上电固定 70 万写入由双阈值
+状态机替换，首次默认静止 70 万、运动/未知 100 万。
+
+完整帧字段、保存与应用状态区别、CLI 命令见
+[运动状态与装甲板双阈值协议](../../../ESP32_INT_DET/docs/运动状态与装甲板双阈值协议.md)。
 
 ## 复活审批升级
 
@@ -16,7 +45,7 @@
 回执 `D8 8D transaction[4] result CRC`。profile=0/1/2 分别要求枪管
 自动灯效、全灭、全绿；CAN 采用现有 0x233/0x234，L431 异步重试至 ACK。
 完整 UDP、手势及配置说明见
-[复活审批与三组WiFi协议](../../ESP32_INT_DET/docs/复活审批与三组WiFi协议.md)。
+[复活审批与三组WiFi协议](../../../ESP32_INT_DET/docs/复活审批与三组WiFi协议.md)。
 本节是正式比赛复活规则的唯一有效说明；正式比赛不得使用 5 秒自动复活。
 
 USART2：`115200, 8N1`，无硬件流控。L431 为 PA2 TX、PA3 RX；ESP32-S3 为 GPIO18 RX、GPIO17 TX，交叉连接并共地。该链路是二进制协议，不使用 LPUART1 的 ASCII 命令。
@@ -58,6 +87,8 @@ CRC 为 CRC-8/ATM：poly `0x07`、init `0x00`、RefIn/RefOut=false、xorout `0x0
 | 请求通电 | `C6 6C + transaction_id[4] + CRC` | 7 | `D6 6D + transaction_id[4] + result + CRC` |
 | 复活批准 | `C7 7C + request_tx[4] + sequence[2] + CRC` | 9 | `D7 7D + request_tx[4] + result + CRC` |
 | 网络档位同步 | `C8 8C + transaction_id[4] + profile[2] + CRC` | 9 | `D8 8D + transaction_id[4] + result + CRC` |
+| 单槽单档阈值配置 | `C9 9C + transaction_id[4] + node + profile + value[4] + CRC` | 13 | `D9 9D + transaction_id[4] + result + CRC` |
+| 运动状态通知 | `CA AC + motion + sequence + CRC` | 5 | 无；变化发送及 250 ms 心跳 |
 
 ESP32 对可靠 UART 事件的确认帧同为 4 字节：
 
