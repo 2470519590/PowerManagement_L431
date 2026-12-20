@@ -21,10 +21,7 @@ typedef struct
   volatile uint32_t bus_off_count;
   volatile uint32_t recovery_count;
   volatile uint8_t ready;
-  volatile uint32_t tx_arbitration_lost_count;
-  volatile uint32_t tx_arbitration_retry_count;
-  volatile uint32_t tx_bus_error_count;
-  volatile uint32_t tx_pending_poll_count;
+  volatile uint32_t tx_timeout_count;
 } BSP_CanDiagnostics_t;
 
 extern BSP_CanDiagnostics_t bsp_can_diagnostics;
@@ -39,9 +36,8 @@ uint8_t BSP_Can_Send(uint16_t standard_id, const uint8_t *data, uint8_t dlc);
 #define BSP_CAN_TX_PENDING 1U
 #define BSP_CAN_TX_OK 2U
 #define BSP_CAN_TX_FAILED 3U
-/* Start复制data，成功提交返回1；仅允许一个在途逻辑帧。
- * Poll每次只检查一次，PENDING时立即返回；ALST重发共享首次提交起5ms预算。
- * 必须持续Poll到OK/FAILED后才能提交下一帧。均由主循环调用。 */
+/* Start 提交到 HAL；仅允许一帧在途。bxCAN 负责仲裁和重发。
+ * Poll 读取完成结果，经过 5 ms 未完成则请求取消。直到回调确认后才释放本帧。 */
 uint8_t BSP_Can_SendStart(uint16_t standard_id,const uint8_t *data,uint8_t dlc);
 uint8_t BSP_Can_SendPoll(void);
 uint8_t BSP_Can_GetHealth(void);

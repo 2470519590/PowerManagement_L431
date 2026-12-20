@@ -29,7 +29,7 @@ uint8_t BSP_Can_Read(BSP_CanFrame_t *r) {
 }
 uint8_t BSP_Can_SendStart(uint16_t id, const uint8_t *p, uint8_t n) {
   last_reply = (BSP_CanFrame_t){.standard_id = id, .dlc = n};
-  memcpy(last_reply.data, p, n);
+  if (n != 0U) memcpy(last_reply.data, p, n);
   return transmit_ok;
 }
 uint8_t BSP_Can_SendPoll(void){return transmit_ok ? BSP_CAN_TX_OK : BSP_CAN_TX_FAILED;}

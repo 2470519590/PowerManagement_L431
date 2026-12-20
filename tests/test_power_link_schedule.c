@@ -15,6 +15,8 @@ static uint16_t last_length;
 static uint8_t robot_state = 1;
 static uint64_t simulated_edge;
 uint32_t HAL_GetTick(void) { return now; }
+#include "app_power_config.h"
+uint16_t APP_Power_GetBusVoltage(void) { return APP_POWER_BUS_VOLTAGE_MV; }
 void APP_Power_GetStateSnapshot(PowerMonitorState_t *snapshot) { *snapshot = power_monitor; }
 void APP_PowerCan_GetStatus(uint8_t data[2])
 {

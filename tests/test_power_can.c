@@ -8,6 +8,8 @@ volatile PowerMonitorState_t power_monitor;
 BSP_CanDiagnostics_t bsp_can_diagnostics;
 static uint32_t now = 1234U;
 static unsigned sent, reads;
+static uint16_t last_tx_id;
+static uint8_t last_tx_dlc;
 static BSP_CanFrame_t queued;
 static uint8_t queued_valid, allow_on = 1U, tx_ok = 1U;
 uint32_t HAL_GetTick(void) { return now; }
@@ -23,10 +25,13 @@ uint8_t BSP_Can_Read(BSP_CanFrame_t *r) {
   *r = queued; queued_valid = 0U; return 1U;
 }
 uint8_t BSP_Can_SendStart(uint16_t id, const uint8_t *p, uint8_t n) {
-  assert(id >= 0x300U && id <= 0x33FU); (void)p; assert(n == 8U); ++sent; return tx_ok;
+  (void)p; last_tx_id = id; last_tx_dlc = n; ++sent; return tx_ok;
 }
 uint8_t BSP_Can_SendPoll(void){return tx_ok ? BSP_CAN_TX_OK : BSP_CAN_TX_FAILED;}
 static uint8_t emergency;
+static uint16_t bus_mv = 11980U;
+uint16_t APP_Power_GetBusVoltage(void) { return bus_mv; }
+void APP_Power_SetBusVoltage(uint16_t mv) { bus_mv = mv ? mv : 11980U; }
 uint8_t APP_Power_GetEmergency(void) {return emergency;}
 uint8_t APP_Power_SetEmergency(uint8_t v) {emergency=v;return 1;}
 uint8_t APP_Power_SetApplicationPowerLimit(uint16_t v) {power_monitor.channel[0].power_limit_w=v;return 1U;}
@@ -71,10 +76,13 @@ static BSP_CanFrame_t Param(uint16_t cmd, uint8_t id, uint8_t ch, uint32_t v) {
 }
 int main(void) {
   APP_PowerCan_Init();
+  assert(sent == 1 && last_tx_id == 0x30FU && last_tx_dlc == 0U);
   for(unsigned i=0;i<100;i++) APP_PowerCan_Task();
-  assert(!sent && reads==100 && power_can_diagnostics.can_ready);
+  assert(sent == 1 && reads == 100 && power_can_diagnostics.can_ready);
+  assert(!power_can_diagnostics.replies && !power_can_diagnostics.tx_failed);
+  sent = 0;
   BSP_CanFrame_t a=Request(POWER_CAN_PING,0,NULL);
-  assert(a.data[0]==1 && a.data[1]==5 && a.data[2]==3 && a.data[3]==2 && Read32(a.data+4)==now);
+  assert(a.data[0]==1 && a.data[1]==6 && a.data[2]==3 && a.data[3]==2 && Read32(a.data+4)==now);
   power_monitor.channel[0].current_avg_ma=1234;
   power_monitor.channel[1].current_avg_ma=2345;
   a=Request(POWER_CAN_CHASSIS_QUERY,0,NULL);
@@ -123,10 +131,17 @@ int main(void) {
   r.dlc=8;memset(r.data,0,8);assert(APP_PowerCan_Handle(&r,&out));
   r.data[7]=1;assert(!APP_PowerCan_Handle(&r,&out));
   queued=(BSP_CanFrame_t){.standard_id=POWER_CAN_STATUS_QUERY};queued_valid=1;
-  APP_PowerCan_Task();assert(sent==1 && power_can_diagnostics.replies==0);
+  APP_PowerCan_Task();assert(sent==1 && last_tx_id==POWER_CAN_STATUS_REPLY && last_tx_dlc==8 && power_can_diagnostics.replies==0);
   APP_PowerCan_Task();assert(power_can_diagnostics.replies==1);
   tx_ok=0;queued_valid=1;APP_PowerCan_Task();
   assert(power_can_diagnostics.tx_failed==1 && power_can_diagnostics.replies==1);
   APP_PowerCan_Task();assert(sent==2); /* failed response never becomes an unsolicited resend */
-  puts("power CAN: query-only traffic, dual-channel telemetry, shared PDF state, setters/readback/errors: PASS");
+  BSP_CanFrame_t voltage = {.standard_id=0x322,.dlc=8,.data={9,0,0x0c,0x30}};
+  assert(APP_PowerCan_Handle(&voltage,&a) && a.standard_id==0x323 && !a.data[7]);
+  assert(Read32(a.data+2)==12300U);
+  BSP_CanFrame_t sample = {.standard_id=0x332};
+  assert(APP_PowerCan_Handle(&sample,&a) && a.data[0]==0x0c && a.data[1]==0x30);
+  voltage.data[2]=voltage.data[3]=0;
+  assert(APP_PowerCan_Handle(&voltage,&a) && !a.data[7] && Read32(a.data+2)==11980U);
+  puts("power CAN: startup announcement, query/reply, dual-channel telemetry, shared PDF state, setters/readback/errors: PASS");
 }

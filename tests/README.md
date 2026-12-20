@@ -5,7 +5,7 @@ Measured reports and investigation records: [records](../records/README.md).
 
 Current firmware is a CAN power slave. Protocol and the production dispatch test
 command are in [电管 CAN 通信协议](../docs/电管CAN通信协议.md).
-The tests cover query-only CAN behavior, per-channel telemetry, PDF status bytes,
+The tests cover the one-time CAN startup announcement, query/reply behavior, per-channel telemetry, PDF status bytes,
 parameter read/write/ACK, runtime power-control enable and existing protection rejection.
 `test_power_can_integration.c` runs the production CAN dispatcher and power logic
 together: ACK loss must not refill consumed energy or restart overcurrent timing.
@@ -13,7 +13,7 @@ It also checks failed-write replay, a fresh/wrapped sequence, output field limit
 and CAN readiness changes. Build commands are in the protocol document above.
 The enumeration tests below exercise retained legacy modules, not the current main loop.
 
-## CAN transmit arbitration
+## CAN transmit completion
 
 ```sh
 gcc -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined \
@@ -21,14 +21,11 @@ gcc -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined \
 /tmp/l431_can_tx
 ```
 
-Runs the production BSP sender against modeled completion registers: all three mailboxes,
-arbitration loss followed by success, TERR without retry, a shared 5ms budget across
-repeated arbitration losses and tick wrap, and an unfinished transmission that is aborted.
-It also calls Start/Poll separately: a pending poll returns immediately, a second
-Start is rejected while active, and successful completion is counted only once.
-The model supplies completion flags; it does not reproduce electrical CAN behavior.
-Real bus comparisons and query/reply loss are recorded in
-[发送仲裁优化](../../ESP32_INT_DET/records/can_master/CAN发送仲裁优化_20261112.md).
+Runs the production BSP with modeled HAL callbacks for all three mailboxes, including
+a transient link error followed by successful completion, a terminal failure, and
+a deadline followed by an abort callback. Covers zero-length frames, tick wrap and
+Bus-Off state transitions. Hardware arbitration, retransmission, and electrical CAN
+behavior require a real bus test.
 
 ## Legacy Armor Enumeration Tests
 

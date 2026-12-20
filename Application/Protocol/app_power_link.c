@@ -22,7 +22,7 @@ static void Send(uint8_t command, const uint8_t *data, uint8_t length)
 
 static void SendPower(uint8_t command, uint32_t current_ma)
 {
-  uint16_t voltage = APP_POWER_BUS_VOLTAGE_MV;
+  uint16_t voltage = APP_Power_GetBusVoltage();
   uint16_t current = (uint16_t)current_ma;
   uint8_t data[4] = {(uint8_t)voltage, (uint8_t)(voltage >> 8U),
                      (uint8_t)current, (uint8_t)(current >> 8U)};

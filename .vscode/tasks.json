@@ -4,8 +4,8 @@
     {
       "label": "STM32: Build",
       "type": "process",
-      "command": "E:\\GnuWin32\\bin\\make.exe",
-      "args": ["-j2", "GCC_PATH=E:/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin", "all"],
+      "command": "E:\\ST\\STM32CubeCLT_1.23.0\\Make\\bin\\make.exe",
+      "args": ["-j2", "GCC_PATH=E:/ST/STM32CubeCLT_1.23.0/GNU-tools-for-STM32/bin", "all"],
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -64,7 +64,7 @@
     {
       "label": "STM32: Clean",
       "type": "process",
-      "command": "E:\\GnuWin32\\bin\\make.exe",
+      "command": "E:\\ST\\STM32CubeCLT_1.23.0\\Make\\bin\\make.exe",
       "args": ["clean"],
       "options": {
         "cwd": "${workspaceFolder}"

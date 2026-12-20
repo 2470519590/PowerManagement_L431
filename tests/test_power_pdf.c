@@ -57,5 +57,16 @@ int main(void)
   assert(APP_Power_SetOutputState(POWER_CHANNEL_CHASSIS, POWER_SWITCH_OFF));
   for (unsigned i=0;i<6000;i++) { power_pair_started = 0; APP_Power_Tick1ms(); }
   assert(!output[0] && output[1]); /* Manual OFF is retained through recovery. */
+  assert(APP_Power_SetApplicationBufferEnergy(750));
+  APP_Power_SetBusVoltage(10000);
+  settle(3000);
+  assert(s->buffer_mj == 74600);
+  for (unsigned i=0;i<999;i++) { power_pair_started = 0; APP_Power_Tick1ms(); }
+  assert(APP_Power_GetBusVoltage() == 10000);
+  power_pair_started = 0; APP_Power_Tick1ms();
+  assert(APP_Power_GetBusVoltage() == APP_POWER_BUS_VOLTAGE_MV);
+  APP_Power_SetBusVoltage(12300);
+  APP_Power_SetBusVoltage(0);
+  assert(APP_Power_GetBusVoltage() == APP_POWER_BUS_VOLTAGE_MV);
   puts("PDF power: default 25 W/75 J, mW math, signed 80% integration, cap, 6 s cut, quarter recovery: PASS");
 }

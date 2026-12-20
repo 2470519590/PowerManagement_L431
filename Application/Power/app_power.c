@@ -27,6 +27,18 @@ static uint32_t power_sample_elapsed_ms;
 static uint32_t power_settlement_elapsed_ms;
 static uint8_t power_settlement_due;
 static uint8_t power_sample_mask;
+static volatile uint16_t bus_voltage_mv = APP_POWER_BUS_VOLTAGE_MV;
+static uint16_t bus_voltage_remaining_ms;
+
+void APP_Power_SetBusVoltage(uint16_t millivolts)
+{
+  uint32_t mask = BSP_Critical_Enter();
+  bus_voltage_mv = millivolts ? millivolts : APP_POWER_BUS_VOLTAGE_MV;
+  bus_voltage_remaining_ms = millivolts ? 1000U : 0U;
+  BSP_Critical_Exit(mask);
+}
+
+uint16_t APP_Power_GetBusVoltage(void) { return bus_voltage_mv; }
 static uint8_t power_pair_started;
 static uint8_t power_report_valid;
 static uint32_t power_report_sequence;
@@ -198,6 +210,8 @@ void APP_Power_Init(uint8_t watchdog_reset_detected)
 static void APP_Power_Tick1ms(void)
 {
   uint32_t primask = BSP_Critical_Enter();
+  if (bus_voltage_remaining_ms && --bus_voltage_remaining_ms == 0U)
+    bus_voltage_mv = APP_POWER_BUS_VOLTAGE_MV;
   for (uint8_t i = 0U; i < POWER_CHANNEL_COUNT; i++)
   {
     PowerChannelRuntime_t *runtime = &power_runtime[i];
@@ -262,7 +276,7 @@ static void APP_Power_Settle(PowerChannel_t channel)
   state->power_limit_exceeded = 0U;
   if (!emergency_mode && state->power_control_enabled && !state->power_cut_active)
   {
-    uint32_t measured_mw = (uint32_t)((uint64_t)state->current_avg_ma * APP_POWER_BUS_VOLTAGE_MV / 1000U);
+    uint32_t measured_mw = (uint32_t)((uint64_t)state->current_avg_ma * APP_Power_GetBusVoltage() / 1000U);
     state->power_limit_exceeded = measured_mw > state->power_limit_mw;
     /* PDF 显式公式：E[n]=min(Emax,E[n-1]+0.8*dt*(Plimit-Pactual))。
        mW * ms / 1000 = mJ；保留除法余数，避免小功率差长期丢失。 */
@@ -342,7 +356,7 @@ static void APP_Power_OnSample(BSP_AdcChannel_t adc_channel, uint16_t raw)
   runtime = &power_runtime[channel];
   state->adc_raw = raw;
   state->current_ma = BSP_INA180_AdcRawToMilliamp(raw, APP_POWER_ADC_REFERENCE_MV);
-  state->power_w = BSP_INA180_CurrentMilliampToWatt(state->current_ma, APP_POWER_BUS_VOLTAGE_MV);
+  state->power_w = BSP_INA180_CurrentMilliampToWatt(state->current_ma, APP_Power_GetBusVoltage());
   if (!emergency_mode && state->current_limit_ma && state->current_ma >= state->current_limit_ma && !state->overcurrent_active)
   {
     runtime->overcurrent_elapsed_ms += APP_POWER_ADC_SAMPLE_PERIOD_MS;

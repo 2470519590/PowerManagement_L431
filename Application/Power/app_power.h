@@ -142,6 +142,8 @@ typedef struct
 
 extern volatile PowerMonitorState_t power_monitor;
 
+void APP_Power_SetBusVoltage(uint16_t millivolts);
+uint16_t APP_Power_GetBusVoltage(void);
 void APP_Power_Init(uint8_t watchdog_reset_detected);
 void APP_Power_Process(void);
 void APP_Power_GetStateSnapshot(PowerMonitorState_t *snapshot);

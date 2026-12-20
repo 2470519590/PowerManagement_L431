@@ -11,19 +11,12 @@ typedef struct {
  uint32_t FilterBank,FilterMode,FilterScale,FilterIdHigh,FilterIdLow;
  uint32_t FilterMaskIdHigh,FilterMaskIdLow,FilterFIFOAssignment,FilterActivation,SlaveStartFilterBank;
 } CAN_FilterTypeDef;
-#define CAN_TSR_RQCP0 1U
-#define CAN_TSR_TXOK0 2U
-#define CAN_TSR_RQCP1 (1U<<8)
-#define CAN_TSR_TXOK1 (2U<<8)
-#define CAN_TSR_RQCP2 (1U<<16)
-#define CAN_TSR_TXOK2 (2U<<16)
-#define CAN_TSR_TME0 (1U<<26)
-#define CAN_TSR_TME1 (1U<<27)
-#define CAN_TSR_TME2 (1U<<28)
+#define CAN_TSR_ABRQ0 (1U<<7)
+#define CAN_TSR_ABRQ1 (1U<<15)
+#define CAN_TSR_ABRQ2 (1U<<23)
 #define CAN_ESR_EWGF 1U
 #define CAN_ESR_EPVF 2U
 #define CAN_ESR_BOFF 4U
-#define CAN_MSR_INAK 1U
 #define CAN_TX_MAILBOX0 1U
 #define CAN_TX_MAILBOX1 2U
 #define CAN_TX_MAILBOX2 4U
@@ -32,26 +25,34 @@ typedef struct {
 #define DISABLE 0U
 #define ENABLE 1U
 #define HAL_OK 0U
-#define HAL_CAN_STATE_LISTENING 2U
-#define HAL_CAN_ERROR_BOF 4U
+#define HAL_CAN_ERROR_ACK 0x20U
+#define HAL_CAN_ERROR_RX_FOV0 0x200U
+#define HAL_CAN_ERROR_TX_ALST0 0x800U
+#define HAL_CAN_ERROR_TX_TERR0 0x1000U
+#define HAL_CAN_ERROR_TX_ALST1 0x2000U
+#define HAL_CAN_ERROR_TX_TERR1 0x4000U
+#define HAL_CAN_ERROR_TX_ALST2 0x8000U
+#define HAL_CAN_ERROR_TX_TERR2 0x10000U
 #define CAN_IT_RX_FIFO0_MSG_PENDING 1U
 #define CAN_IT_ERROR_WARNING 2U
 #define CAN_IT_ERROR_PASSIVE 4U
 #define CAN_IT_BUSOFF 8U
 #define CAN_IT_LAST_ERROR_CODE 16U
+#define CAN_IT_TX_MAILBOX_EMPTY 32U
+#define CAN_IT_RX_FIFO0_OVERRUN 64U
+#define CAN_IT_ERROR 128U
 #define CAN_FILTERMODE_IDMASK 0U
 #define CAN_FILTERSCALE_32BIT 0U
 #define CAN_FILTER_FIFO0 0U
 #define CAN_RX_FIFO0 0U
 #define CAN1_RX0_IRQn 0U
 #define CAN1_SCE_IRQn 1U
+#define CAN1_TX_IRQn 2U
 uint32_t HAL_GetTick(void);
 uint32_t HAL_CAN_AddTxMessage(CAN_HandleTypeDef*,CAN_TxHeaderTypeDef*,uint8_t*,uint32_t*);
-uint32_t HAL_CAN_AbortTxRequest(CAN_HandleTypeDef*,uint32_t);
 uint32_t HAL_CAN_GetError(CAN_HandleTypeDef*);
-uint32_t HAL_CAN_GetState(CAN_HandleTypeDef*);
+uint32_t HAL_CAN_ResetError(CAN_HandleTypeDef*);
 uint32_t HAL_CAN_Start(CAN_HandleTypeDef*);
-uint32_t HAL_CAN_Stop(CAN_HandleTypeDef*);
 uint32_t HAL_CAN_ActivateNotification(CAN_HandleTypeDef*,uint32_t);
 uint32_t HAL_CAN_ConfigFilter(CAN_HandleTypeDef*,CAN_FilterTypeDef*);
 uint32_t HAL_CAN_GetRxMessage(CAN_HandleTypeDef*,uint32_t,CAN_RxHeaderTypeDef*,uint8_t*);

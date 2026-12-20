@@ -19,7 +19,6 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "adc.h"
-#include "can.h"
 #include "usart.h"
 #include "gpio.h"
 #include "app_power.h"
@@ -29,6 +28,8 @@
 /* USER CODE BEGIN Includes */
 #include "app_power_link.h"
 #include "power_can.h"
+#include "bsp_uart2.h"
+#include "power_uart_wire.h"
 
 /* USER CODE END Includes */
 
@@ -73,14 +74,16 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_CAN1_Init();
+  MX_USART2_UART_Init();
   MX_LPUART1_UART_Init();
   MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
 
   (void)BSP_Watchdog_Init();
   APP_Power_Init(BSP_Watchdog_WasReset());
-  APP_PowerCan_Init();
+  APP_PowerProtocol_Init();
+  BSP_Uart2_Init();
+  APP_Power_SetControlEnabled(POWER_CHANNEL_CHASSIS, 0U);
   APP_PowerLink_Init();
 
   /* USER CODE END 2 */
@@ -91,7 +94,18 @@ int main(void)
   {
     /* USER CODE END WHILE */
     APP_Power_Process();
-    APP_PowerCan_Task();
+    BSP_Uart2_Task();
+    static PowerUartRx power_uart_rx;
+    uint8_t byte;
+    BSP_CanFrame_t request, reply;
+    while (BSP_Uart2_ReadByte(&byte)) {
+      if (PowerUart_Feed(&power_uart_rx, byte, &request) && APP_PowerCan_Handle(&request, &reply)) {
+        uint8_t frame[POWER_UART_FRAME_SIZE];
+        PowerUart_Encode(frame, reply.standard_id, reply.data, reply.dlc);
+        if (BSP_Uart2_Send(frame, sizeof(frame))) ++power_can_diagnostics.replies;
+        else ++power_can_diagnostics.tx_failed;
+      }
+    }
     APP_PowerLink_Task();
     BSP_Watchdog_Feed();
 

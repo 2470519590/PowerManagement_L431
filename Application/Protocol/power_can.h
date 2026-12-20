@@ -5,6 +5,7 @@
 
 #define POWER_CAN_PING 0x300U
 #define POWER_CAN_PONG 0x301U
+#define POWER_CAN_BOOT_ANNOUNCE 0x30FU
 #define POWER_CAN_FAULT_QUERY 0x310U
 #define POWER_CAN_FAULT_REPLY 0x311U
 #define POWER_CAN_PARAM_READ 0x320U
@@ -29,6 +30,7 @@ typedef struct {
 } PowerCanDiagnostics_t;
 extern volatile PowerCanDiagnostics_t power_can_diagnostics;
 
+void APP_PowerProtocol_Init(void);
 void APP_PowerCan_Init(void);
 void APP_PowerCan_Task(void);
 /* Pure dispatch boundary used by task and host tests; 1 means a reply exists. */

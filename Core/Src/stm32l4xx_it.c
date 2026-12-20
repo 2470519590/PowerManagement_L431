@@ -21,7 +21,6 @@
 #include "main.h"
 #include "adc.h"
 #include "bsp_adc.h"
-#include "can.h"
 #include "stm32l4xx_it.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -223,16 +222,6 @@ void LPUART1_IRQHandler(void)
 void USART2_IRQHandler(void)
 {
   HAL_UART_IRQHandler(&huart2);
-}
-
-void CAN1_RX0_IRQHandler(void)
-{
-  HAL_CAN_IRQHandler(&hcan1);
-}
-
-void CAN1_SCE_IRQHandler(void)
-{
-  HAL_CAN_IRQHandler(&hcan1);
 }
 
 /* USER CODE END 1 */

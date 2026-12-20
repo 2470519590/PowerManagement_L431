@@ -42,11 +42,6 @@ Application/Protocol/app_protocol.c \
 Application/Protocol/power_frame.c \
 Application/Protocol/app_power_link.c \
 Application/Protocol/power_can.c \
-Application/Referee/app_referee_can.c \
-Application/Referee/app_armor_enum.c \
-Application/Referee/app_armor_threshold.c \
-Application/Referee/app_armor_threshold_store.c \
-Application/Referee/app_match.c \
 Bsp/Power/bsp_power.c \
 Bsp/Power/bsp_adc.c \
 Bsp/Power/bsp_ina180.c \
@@ -58,14 +53,11 @@ Bsp/bsp_flash.c \
 Bsp/bsp_uart2.c \
 Bsp/bsp_critical.c \
 Bsp/bsp_watchdog.c \
-Bsp/bsp_can.c \
 Core/Src/adc.c \
 Core/Src/gpio.c \
-Core/Src/can.c \
 Core/Src/usart.c \
 Core/Src/stm32l4xx_it.c \
 Core/Src/stm32l4xx_hal_msp.c \
-Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_can.c \
 Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal.c \
 Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc.c \
 Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_rcc_ex.c \
@@ -140,6 +132,7 @@ AS_DEFS =
 # C defines
 C_DEFS =  \
 -DUSE_HAL_DRIVER \
+-DPOWER_UART_ONLY \
 -DSTM32L431xx
 
 
@@ -220,7 +213,7 @@ $(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.elf | $(BUILD_DIR)
 	$(BIN) $< $@	
 	
 $(BUILD_DIR):
-	mkdir $@		
+	mkdir -p $@
 
 #######################################
 # clean up
